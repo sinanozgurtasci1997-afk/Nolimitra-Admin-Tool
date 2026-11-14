@@ -1,0 +1,651 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import type { ActionState } from "@/lib/action-state";
+import { actorName, withDesk, type Viewer } from "@/lib/gate";
+import { sql } from "@/lib/db";
+import { draftWithModel, fetchGa4Summary, fetchMetaCampaigns, fetchShopifyApps } from "@/lib/connectors";
+import { newId, revealCredential } from "@/lib/queries";
+import { clearSampleData, insertSample } from "@/lib/seed";
+import {
+  CAMPAIGN_STATUSES,
+  COLUMNS,
+  COMPANY_STATUSES,
+  CONTRACT_STATUSES,
+  CREDENTIAL_KINDS,
+  CURRENCIES,
+  EXPENSE_CATEGORIES,
+  EXPENSE_STATUSES,
+  isOneOf,
+  JOB_KINDS,
+  PLATFORMS,
+  PRIORITIES,
+  PROVIDERS,
+  REVENUE_STATUSES,
+  ROLES,
+} from "@/lib/labels";
+import { isPeriod } from "@/lib/dates";
+import { ensureMonth } from "@/lib/queries";
+import {
+  fail,
+  isId,
+  readChoice,
+  readDay,
+  readIdField,
+  readMoney,
+  readNotes,
+  readOptional,
+  readPeriod,
+  readRequired,
+  readService,
+  readUrl,
+} from "@/lib/validators";
+
+async function run(fn: (viewer: Viewer) => Promise<ActionState>): Promise<ActionState> {
+  const result = await withDesk(fn);
+  if (!result.viewer) return { error: "Oturum gerekli.", done: false };
+  return result.data;
+}
+
+function saved(go?: string): ActionState {
+  revalidatePath("/", "layout");
+  return go ? { error: "", done: true, go } : { error: "", done: true };
+}
+
+async function exists(table: "people" | "companies" | "brands" | "campaigns" | "contracts" | "tasks", id: string) {
+  if (!id) return true;
+  const rows = await sql(`select 1 as ok from ${table} where id = $1`, [id]);
+  return rows.length > 0;
+}
+
+function emailOf(form: FormData): string | { error: string } {
+  const value = readOptional(form, "email", 160).toLowerCase();
+  if (!value) return "";
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) return { error: "E-posta geçersiz." };
+  return value;
+}
+
+export async function saveCompany(_prev: ActionState, form: FormData): Promise<ActionState> {
+  return run(async () => {
+    const idRaw = readIdField(form, "id", false);
+    if (fail(idRaw)) return { error: idRaw.error, done: false };
+    const name = readRequired(form, "name", 120, "Firma adı");
+    if (fail(name)) return { error: name.error, done: false };
+    const status = readChoice(form, "status", COMPANY_STATUSES, "Durum");
+    if (fail(status) || !status) return { error: "Durum geçersiz.", done: false };
+    const email = emailOf(form);
+    if (fail(email)) return { error: email.error, done: false };
+    const id = idRaw || newId();
+    if (idRaw && !(await exists("companies", idRaw))) return { error: "Firma bulunamadı.", done: false };
+    const fields = [
+      readOptional(form, "legal_name", 160),
+      readOptional(form, "sector", 80),
+      readOptional(form, "contact_name", 120),
+      email,
+      readOptional(form, "phone", 40),
+      readNotes(form),
+    ] as const;
+    if (idRaw) {
+      await sql(
+        `update companies set name = $2, legal_name = $3, sector = $4, status = $5, contact_name = $6, email = $7, phone = $8, notes = $9 where id = $1`,
+        [id, name, fields[0], fields[1], status, fields[2], fields[3], fields[4], fields[5]],
+      );
+    } else {
+      await sql(
+        `insert into companies (id, name, legal_name, sector, status, contact_name, email, phone, notes, is_sample)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, false)`,
+        [id, name, fields[0], fields[1], status, fields[2], fields[3], fields[4], fields[5]],
+      );
+    }
+    return saved(idRaw ? undefined : `/firmalar/${id}`);
+  });
+}
+
+export async function saveBrand(_prev: ActionState, form: FormData): Promise<ActionState> {
+  return run(async () => {
+    const companyId = readIdField(form, "company_id", true);
+    if (fail(companyId)) return { error: companyId.error, done: false };
+    if (!(await exists("companies", companyId))) return { error: "Firma bulunamadı.", done: false };
+    const name = readRequired(form, "name", 120, "Marka adı");
+    if (fail(name)) return { error: name.error, done: false };
+    const website = readUrl(form, "website");
+    if (fail(website)) return { error: website.error, done: false };
+    await sql(
+      `insert into brands (id, company_id, name, website, notes, is_sample) values ($1, $2, $3, $4, $5, false)`,
+      [newId(), companyId, name, website, readNotes(form)],
+    );
+    return saved();
+  });
+}
+
+export async function saveContract(_prev: ActionState, form: FormData): Promise<ActionState> {
+  return run(async () => {
+    const companyId = readIdField(form, "company_id", true);
+    if (fail(companyId)) return { error: companyId.error, done: false };
+    const brandId = readIdField(form, "brand_id", false);
+    if (fail(brandId)) return { error: brandId.error, done: false };
+    if (!(await exists("companies", companyId))) return { error: "Firma bulunamadı.", done: false };
+    if (brandId) {
+      const match = await sql("select 1 as ok from brands where id = $1 and company_id = $2", [brandId, companyId]);
+      if (!match.length) return { error: "Marka bu firmaya ait değil.", done: false };
+    }
+    const service = readService(form, true);
+    if (fail(service) || !service) return { error: "Hizmet hattı geçersiz.", done: false };
+    const title = readRequired(form, "title", 160, "Sözleşme adı");
+    if (fail(title)) return { error: title.error, done: false };
+    const start = readDay(form, "start_date", "Başlangıç", true);
+    if (fail(start)) return { error: start.error, done: false };
+    const end = readDay(form, "end_date", "Bitiş", true);
+    if (fail(end)) return { error: end.error, done: false };
+    if (end < start) return { error: "Bitiş, başlangıçtan önce olamaz.", done: false };
+    const fee = readMoney(form, "monthly_fee", "Aylık ücret");
+    if (fail(fee)) return { error: fee.error, done: false };
+    const currency = readChoice(form, "currency", CURRENCIES, "Para birimi");
+    if (fail(currency) || !currency) return { error: "Para birimi geçersiz.", done: false };
+    const billingDay = Number(String(form.get("billing_day") ?? "1"));
+    if (!Number.isInteger(billingDay) || billingDay < 1 || billingDay > 28) {
+      return { error: "Fatura günü 1 ile 28 arasında olmalı.", done: false };
+    }
+    const status = readChoice(form, "status", CONTRACT_STATUSES, "Durum");
+    if (fail(status) || !status) return { error: "Durum geçersiz.", done: false };
+    await sql(
+      `insert into contracts (
+        id, company_id, brand_id, service, title, start_date, end_date, monthly_fee, currency, billing_day, status, auto_renew, notes, is_sample
+      ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,false)`,
+      [
+        newId(),
+        companyId,
+        brandId || null,
+        service,
+        title,
+        start,
+        end,
+        fee,
+        currency,
+        billingDay,
+        status,
+        form.get("auto_renew") === "1",
+        readNotes(form),
+      ],
+    );
+    return saved();
+  });
+}
+
+export async function saveTask(_prev: ActionState, form: FormData): Promise<ActionState> {
+  return run(async (viewer) => {
+    const idRaw = readIdField(form, "id", false);
+    if (fail(idRaw)) return { error: idRaw.error, done: false };
+    const title = readRequired(form, "title", 180, "Görev");
+    if (fail(title)) return { error: title.error, done: false };
+    const column = readChoice(form, "column_key", COLUMNS, "Sütun");
+    if (fail(column) || !column) return { error: "Sütun geçersiz.", done: false };
+    const priority = readChoice(form, "priority", PRIORITIES, "Öncelik");
+    if (fail(priority) || !priority) return { error: "Öncelik geçersiz.", done: false };
+    const service = readService(form, false);
+    if (fail(service)) return { error: service.error, done: false };
+    const companyId = readIdField(form, "company_id", false);
+    if (fail(companyId)) return { error: companyId.error, done: false };
+    const brandId = readIdField(form, "brand_id", false);
+    if (fail(brandId)) return { error: brandId.error, done: false };
+    const assigneeId = readIdField(form, "assignee_id", false);
+    if (fail(assigneeId)) return { error: assigneeId.error, done: false };
+    const reporterId = readIdField(form, "reporter_id", false);
+    if (fail(reporterId)) return { error: reporterId.error, done: false };
+    const campaignId = readIdField(form, "campaign_id", false);
+    if (fail(campaignId)) return { error: campaignId.error, done: false };
+    const contractId = readIdField(form, "contract_id", false);
+    if (fail(contractId)) return { error: contractId.error, done: false };
+    if (companyId && !(await exists("companies", companyId))) return { error: "Firma bulunamadı.", done: false };
+    if (brandId) {
+      const match = await sql("select company_id from brands where id = $1", [brandId]);
+      if (!match.length || (companyId && String(match[0].company_id) !== companyId)) {
+        return { error: "Marka bu firmaya ait değil.", done: false };
+      }
+    }
+    if (assigneeId && !(await exists("people", assigneeId))) return { error: "Kişi bulunamadı.", done: false };
+    if (reporterId && !(await exists("people", reporterId))) return { error: "Kişi bulunamadı.", done: false };
+    if (campaignId && !(await exists("campaigns", campaignId))) return { error: "Kampanya bulunamadı.", done: false };
+    const due = readDay(form, "due_date", "Termin", false);
+    if (fail(due)) return { error: due.error, done: false };
+    const description = readNotes(form, "description");
+    const values = [
+      title,
+      description,
+      companyId || null,
+      brandId || null,
+      service || null,
+      column,
+      priority,
+      assigneeId || null,
+      reporterId || null,
+      due || null,
+      contractId || null,
+      campaignId || null,
+    ];
+    if (idRaw) {
+      if (!(await exists("tasks", idRaw))) return { error: "Görev bulunamadı.", done: false };
+      const previous = await sql<{ column_key: string; assignee_id: string | null }>(
+        "select column_key, assignee_id from tasks where id = $1",
+        [idRaw],
+      );
+      await sql(
+        `update tasks set title=$2, description=$3, company_id=$4, brand_id=$5, service=$6, column_key=$7,
+         priority=$8, assignee_id=$9, reporter_id=$10, due_date=$11, contract_id=$12, campaign_id=$13, updated_at=now()
+         where id=$1`,
+        [idRaw, ...values],
+      );
+      const notes: string[] = [];
+      if (previous[0] && previous[0].column_key !== column) notes.push("Sütun değişti.");
+      if (previous[0] && (previous[0].assignee_id ?? "") !== (assigneeId || "")) notes.push("Atanan kişi değişti.");
+      if (notes.length) {
+        await sql("insert into task_events (id, task_id, actor_name, body) values ($1, $2, $3, $4)", [
+          newId(),
+          idRaw,
+          actorName(viewer),
+          notes.join(" "),
+        ]);
+      }
+      return saved();
+    }
+    const id = newId();
+    await sql(
+      `insert into tasks (
+        id, title, description, company_id, brand_id, service, column_key, priority, assignee_id, reporter_id,
+        due_date, contract_id, campaign_id, sort_order, is_sample
+      ) values (
+        $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,
+        (select coalesce(max(sort_order), 0) + 1 from tasks where column_key = $7),
+        false
+      )`,
+      [id, ...values],
+    );
+    await sql("insert into task_events (id, task_id, actor_name, body) values ($1, $2, $3, $4)", [
+      newId(),
+      id,
+      actorName(viewer),
+      "Görev açıldı.",
+    ]);
+    return saved(`/gorevler/${id}`);
+  });
+}
+
+export async function moveTask(id: string, column: string): Promise<ActionState> {
+  return run(async (viewer) => {
+    if (!isId(id) || !isOneOf(column, COLUMNS)) return { error: "Görev taşınamadı.", done: false };
+    const rows = await sql<{ column_key: string }>("select column_key from tasks where id = $1", [id]);
+    if (!rows[0]) return { error: "Görev bulunamadı.", done: false };
+    if (rows[0].column_key === column) return { error: "", done: true };
+    await sql(
+      `update tasks set column_key = $2, sort_order = (select coalesce(max(sort_order), 0) + 1 from tasks where column_key = $2), updated_at = now() where id = $1`,
+      [id, column],
+    );
+    await sql("insert into task_events (id, task_id, actor_name, body) values ($1, $2, $3, $4)", [
+      newId(),
+      id,
+      actorName(viewer),
+      "Sütun değişti.",
+    ]);
+    return saved();
+  });
+}
+
+export async function deleteTask(_prev: ActionState, form: FormData): Promise<ActionState> {
+  return run(async () => {
+    if (form.get("confirm") !== "1") return { error: "Silmek için onay kutusunu işaretleyin.", done: false };
+    const id = readIdField(form, "id", true);
+    if (fail(id)) return { error: id.error, done: false };
+    await sql("delete from tasks where id = $1", [id]);
+    return saved("/gorevler");
+  });
+}
+
+export async function saveExpense(_prev: ActionState, form: FormData): Promise<ActionState> {
+  return run(async () => {
+    const period = readPeriod(form);
+    if (fail(period)) return { error: period.error, done: false };
+    const category = readChoice(form, "category", EXPENSE_CATEGORIES, "Kalem");
+    if (fail(category) || !category) return { error: "Kalem geçersiz.", done: false };
+    const amount = readMoney(form, "amount", "Tutar");
+    if (fail(amount)) return { error: amount.error, done: false };
+    const status = readChoice(form, "status", EXPENSE_STATUSES, "Durum");
+    if (fail(status) || !status) return { error: "Durum geçersiz.", done: false };
+    const service = readService(form, false);
+    if (fail(service)) return { error: service.error, done: false };
+    const companyId = readIdField(form, "company_id", false);
+    if (fail(companyId)) return { error: companyId.error, done: false };
+    if (companyId && !(await exists("companies", companyId))) return { error: "Firma bulunamadı.", done: false };
+    await sql(
+      `insert into expenses (id, period, category, vendor, service, company_id, amount, currency, status, notes, is_sample)
+       values ($1,$2,$3,$4,$5,$6,$7,'TRY',$8,$9,false)`,
+      [newId(), period, category, readOptional(form, "vendor", 120), service || null, companyId || null, amount, status, readNotes(form)],
+    );
+    return saved();
+  });
+}
+
+export async function deleteExpense(_prev: ActionState, form: FormData): Promise<ActionState> {
+  return run(async () => {
+    const id = readIdField(form, "id", true);
+    if (fail(id)) return { error: id.error, done: false };
+    await sql("delete from expenses where id = $1", [id]);
+    return saved();
+  });
+}
+
+export async function saveRevenue(_prev: ActionState, form: FormData): Promise<ActionState> {
+  return run(async () => {
+    const id = readIdField(form, "id", true);
+    if (fail(id)) return { error: id.error, done: false };
+    const expected = readMoney(form, "expected_amount", "Kesilecek");
+    const invoiced = readMoney(form, "invoiced_amount", "Faturalanan");
+    const collected = readMoney(form, "collected_amount", "Tahsil");
+    if (fail(expected)) return { error: expected.error, done: false };
+    if (fail(invoiced)) return { error: invoiced.error, done: false };
+    if (fail(collected)) return { error: collected.error, done: false };
+    const status = readChoice(form, "status", REVENUE_STATUSES, "Durum");
+    if (fail(status) || !status) return { error: "Durum geçersiz.", done: false };
+    const updated = await sql("update revenue_entries set expected_amount=$2, invoiced_amount=$3, collected_amount=$4, status=$5, notes=$6 where id=$1 returning id", [
+      id,
+      expected,
+      invoiced,
+      collected,
+      status,
+      readNotes(form),
+    ]);
+    if (!updated.length) return { error: "Satır bulunamadı.", done: false };
+    return saved();
+  });
+}
+
+export async function openMonth(_prev: ActionState, form: FormData): Promise<ActionState> {
+  return run(async () => {
+    const period = readPeriod(form);
+    if (fail(period)) return { error: period.error, done: false };
+    await ensureMonth(period);
+    return saved();
+  });
+}
+
+export async function saveCredential(_prev: ActionState, form: FormData): Promise<ActionState> {
+  return run(async () => {
+    const companyId = readIdField(form, "company_id", true);
+    if (fail(companyId)) return { error: companyId.error, done: false };
+    if (!(await exists("companies", companyId))) return { error: "Firma bulunamadı.", done: false };
+    const brandId = readIdField(form, "brand_id", false);
+    if (fail(brandId)) return { error: brandId.error, done: false };
+    const kind = readChoice(form, "kind", CREDENTIAL_KINDS, "Tür");
+    if (fail(kind) || !kind) return { error: "Tür geçersiz.", done: false };
+    const label = readRequired(form, "label", 120, "Ad");
+    if (fail(label)) return { error: label.error, done: false };
+    const url = readUrl(form);
+    if (fail(url)) return { error: url.error, done: false };
+    const secret = String(form.get("secret") ?? "").slice(0, 2000);
+    await sql(
+      `insert into credentials (id, company_id, brand_id, kind, label, url, username, secret, external_ref, notes, is_sample)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,false)`,
+      [
+        newId(),
+        companyId,
+        brandId || null,
+        kind,
+        label,
+        url,
+        readOptional(form, "username", 120),
+        secret,
+        readOptional(form, "external_ref", 160),
+        readNotes(form),
+      ],
+    );
+    return saved();
+  });
+}
+
+export async function deleteCredential(_prev: ActionState, form: FormData): Promise<ActionState> {
+  return run(async () => {
+    if (form.get("confirm") !== "1") return { error: "Silmek için onay kutusunu işaretleyin.", done: false };
+    const id = readIdField(form, "id", true);
+    if (fail(id)) return { error: id.error, done: false };
+    await sql("delete from credentials where id = $1", [id]);
+    return saved();
+  });
+}
+
+export async function revealSecret(id: string): Promise<ActionState> {
+  return run(async () => {
+    if (!isId(id)) return { error: "Kayıt bulunamadı.", done: false };
+    const secret = await revealCredential(id);
+    if (secret === null) return { error: "Kayıt bulunamadı.", done: false };
+    return { error: "", done: true, secret };
+  });
+}
+
+export async function saveCampaign(_prev: ActionState, form: FormData): Promise<ActionState> {
+  return run(async () => {
+    const companyId = readIdField(form, "company_id", true);
+    if (fail(companyId)) return { error: companyId.error, done: false };
+    if (!(await exists("companies", companyId))) return { error: "Firma bulunamadı.", done: false };
+    const brandId = readIdField(form, "brand_id", false);
+    if (fail(brandId)) return { error: brandId.error, done: false };
+    const service = readService(form, true);
+    if (fail(service) || !service) return { error: "Hizmet hattı geçersiz.", done: false };
+    const platform = readChoice(form, "platform", PLATFORMS, "Platform");
+    if (fail(platform) || !platform) return { error: "Platform geçersiz.", done: false };
+    const name = readRequired(form, "name", 160, "Ad");
+    if (fail(name)) return { error: name.error, done: false };
+    const period = readPeriod(form);
+    if (fail(period)) return { error: period.error, done: false };
+    const budget = readMoney(form, "budget", "Bütçe");
+    const spend = readMoney(form, "spend", "Harcama");
+    if (fail(budget)) return { error: budget.error, done: false };
+    if (fail(spend)) return { error: spend.error, done: false };
+    const status = readChoice(form, "status", CAMPAIGN_STATUSES, "Durum");
+    if (fail(status) || !status) return { error: "Durum geçersiz.", done: false };
+    await sql(
+      `insert into campaigns (
+        id, company_id, brand_id, service, platform, name, status, period, budget, spend, result_label, result_value, source, notes, is_sample
+      ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'manual',$13,false)`,
+      [
+        newId(),
+        companyId,
+        brandId || null,
+        service,
+        platform,
+        name,
+        status,
+        period,
+        budget,
+        spend,
+        readOptional(form, "result_label", 40),
+        readOptional(form, "result_value", 40),
+        readNotes(form),
+      ],
+    );
+    return saved();
+  });
+}
+
+export async function savePerson(_prev: ActionState, form: FormData): Promise<ActionState> {
+  return run(async () => {
+    const id = readIdField(form, "id", true);
+    if (fail(id)) return { error: id.error, done: false };
+    const name = readRequired(form, "name", 120, "Ad");
+    if (fail(name)) return { error: name.error, done: false };
+    const email = emailOf(form);
+    if (fail(email)) return { error: email.error, done: false };
+    const role = readChoice(form, "role", ROLES, "Rol");
+    if (fail(role) || !role) return { error: "Rol geçersiz.", done: false };
+    const updated = await sql(
+      "update people set name=$2, email=$3, role=$4, title=$5, active=$6 where id=$1 returning id",
+      [id, name, email, role, readOptional(form, "title", 120), form.get("active") === "1"],
+    );
+    if (!updated.length) return { error: "Kişi bulunamadı.", done: false };
+    return saved();
+  });
+}
+
+export async function createPerson(_prev: ActionState, form: FormData): Promise<ActionState> {
+  return run(async () => {
+    const name = readRequired(form, "name", 120, "Ad");
+    if (fail(name)) return { error: name.error, done: false };
+    const email = emailOf(form);
+    if (fail(email)) return { error: email.error, done: false };
+    const role = readChoice(form, "role", ROLES, "Rol");
+    if (fail(role) || !role) return { error: "Rol geçersiz.", done: false };
+    const id = newId();
+    await sql(
+      "insert into people (id, name, email, role, title, active, is_sample) values ($1,$2,$3,$4,$5,true,false)",
+      [id, name, email, role, readOptional(form, "title", 120)],
+    );
+    return saved(`/ekip/${id}`);
+  });
+}
+
+export async function createJob(_prev: ActionState, form: FormData): Promise<ActionState> {
+  return run(async (viewer) => {
+    const provider = readChoice(form, "provider", PROVIDERS, "Model");
+    if (fail(provider) || !provider) return { error: "Model geçersiz.", done: false };
+    const kind = readChoice(form, "kind", JOB_KINDS, "İş");
+    if (fail(kind) || !kind) return { error: "İş türü geçersiz.", done: false };
+    const service = readService(form, true);
+    if (fail(service) || !service) return { error: "Hizmet hattı geçersiz.", done: false };
+    const companyId = readIdField(form, "company_id", false);
+    const brandId = readIdField(form, "brand_id", false);
+    const taskId = readIdField(form, "task_id", false);
+    if (fail(companyId) || fail(brandId) || fail(taskId)) return { error: "Kayıt bulunamadı.", done: false };
+    const ask = readNotes(form, "prompt");
+    if (ask.length < 8) return { error: "Ne üretileceğini bir cümleyle yazın.", done: false };
+    let context = "";
+    if (companyId) {
+      const rows = await sql<{ name: string }>("select name from companies where id = $1", [companyId]);
+      if (!rows[0]) return { error: "Firma bulunamadı.", done: false };
+      context += `Firma: ${rows[0].name}\n`;
+    }
+    if (brandId) {
+      const rows = await sql<{ name: string; website: string }>("select name, website from brands where id = $1", [brandId]);
+      if (rows[0]) context += `Marka: ${rows[0].name}\nSite: ${rows[0].website}\n`;
+    }
+    const prompt = `${context}İstek: ${ask}`.slice(0, 4000);
+    const draft = await draftWithModel({ provider, prompt });
+    const status = draft.ok ? "done" : draft.missingKey ? "needs_key" : "failed";
+    const result = draft.ok ? draft.text : "";
+    const id = newId();
+    await sql(
+      `insert into agent_jobs (id, provider, kind, service, company_id, brand_id, task_id, prompt, result, status, is_sample)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,false)`,
+      [id, provider, kind, service, companyId || null, brandId || null, taskId || null, prompt, result, status],
+    );
+    if (draft.ok && taskId) {
+      await sql("insert into task_events (id, task_id, actor_name, body) values ($1,$2,$3,$4)", [
+        newId(),
+        taskId,
+        actorName(viewer),
+        `Taslak eklendi (${provider}).`,
+      ]);
+    }
+    revalidatePath("/", "layout");
+    if (!draft.ok && !draft.missingKey) return { error: draft.error, done: false };
+    return { error: "", done: true };
+  });
+}
+
+export async function syncShopify(): Promise<ActionState> {
+  return run(async () => {
+    const result = await fetchShopifyApps();
+    if (!result.ok) return { error: result.error, done: false };
+    for (const app of result.apps) {
+      const slug = app.id.replace(/[^a-zA-Z0-9_-]/g, "").slice(-48);
+      if (!slug) continue;
+      const id = `live_${slug}`.slice(0, 80);
+      await sql(
+        `insert into shopify_stores (id, name, domain, plan_name, external_id, source, is_sample)
+         values ($1, $2, '', 'Partner uygulaması', $3, 'live', false)
+         on conflict (id) do update set name = excluded.name, source = 'live'`,
+        [id, app.name.slice(0, 160), app.id.slice(0, 200)],
+      );
+    }
+    return saved();
+  });
+}
+
+export async function syncGa4(_prev: ActionState, form: FormData): Promise<ActionState> {
+  return run(async () => {
+    const period = String(form.get("period") ?? "");
+    if (!isPeriod(period)) return { error: "Ay seçilmedi.", done: false };
+    const refs = await sql<{ id: string; company_id: string; brand_id: string | null; external_ref: string; label: string }>(
+      "select id, company_id, brand_id, external_ref, label from credentials where kind = 'ga4' and external_ref <> '' limit 20",
+    );
+    if (!refs.length) return { error: "GA4 mülk numarası kayıtlı değil.", done: false };
+    let synced = 0;
+    let lastError = "GA4 verisi alınamadı.";
+    for (const ref of refs) {
+      const property = ref.external_ref.replace(/\D/g, "");
+      const summary = await fetchGa4Summary(property);
+      if (!summary.ok) {
+        lastError = summary.error;
+        continue;
+      }
+      const id = `ga4_${property}_${period}`.slice(0, 80);
+      await sql(
+        `insert into campaigns (
+          id, company_id, brand_id, service, platform, external_id, name, status, period, budget, spend, result_label, result_value, source, notes, is_sample
+        ) values ($1,$2,$3,'seo','ga4',$4,$5,'active',$6,0,0,'Oturum',$7,'live','Son 30 gün. Canlı GA4.', false)
+        on conflict (id) do update set result_value = excluded.result_value, source = 'live', notes = excluded.notes`,
+        [id, ref.company_id, ref.brand_id, property, `${ref.label} oturum`.slice(0, 160), period, summary.sessions.slice(0, 40)],
+      );
+      synced += 1;
+    }
+    if (!synced) return { error: lastError, done: false };
+    return saved();
+  });
+}
+
+export async function syncMeta(_prev: ActionState, form: FormData): Promise<ActionState> {
+  return run(async () => {
+    const period = String(form.get("period") ?? "");
+    if (!isPeriod(period)) return { error: "Ay seçilmedi.", done: false };
+    const refs = await sql<{ company_id: string; brand_id: string | null; external_ref: string }>(
+      "select company_id, brand_id, external_ref from credentials where kind = 'meta' and external_ref <> '' limit 10",
+    );
+    if (!refs.length) return { error: "Meta reklam hesabı kayıtlı değil.", done: false };
+    let synced = 0;
+    let lastError = "Meta kampanyaları alınamadı.";
+    for (const ref of refs) {
+      const remote = await fetchMetaCampaigns(ref.external_ref.trim());
+      if (!remote.ok) {
+        lastError = remote.error;
+        continue;
+      }
+      for (const campaign of remote.campaigns) {
+        const slug = campaign.externalId.replace(/[^a-zA-Z0-9_-]/g, "").slice(-48);
+        if (!slug) continue;
+        const status = campaign.status === "PAUSED" ? "paused" : campaign.status === "ACTIVE" ? "active" : "ended";
+        await sql(
+          `insert into campaigns (
+            id, company_id, brand_id, service, platform, external_id, name, status, period, source, notes, is_sample
+          ) values ($1,$2,$3,'performance','meta_ads',$4,$5,$6,$7,'live','Meta hesabından çekildi.', false)
+          on conflict (id) do update set name = excluded.name, status = excluded.status, source = 'live'`,
+          [`meta_${slug}`.slice(0, 80), ref.company_id, ref.brand_id, campaign.externalId.slice(0, 80), campaign.name.slice(0, 160), status, period],
+        );
+        synced += 1;
+      }
+    }
+    if (!synced) return { error: lastError, done: false };
+    return saved();
+  });
+}
+
+export async function clearSample(_prev: ActionState, form: FormData): Promise<ActionState> {
+  return run(async () => {
+    if (form.get("confirm") !== "1") return { error: "Silmek için onay kutusunu işaretleyin.", done: false };
+    await clearSampleData();
+    return saved();
+  });
+}
+
+export async function loadSample(): Promise<ActionState> {
+  return run(async () => {
+    await insertSample();
+    return saved();
+  });
+}

@@ -1,0 +1,635 @@
+import "server-only";
+
+import { randomUUID } from "node:crypto";
+import { contractPhase, daysUntil, istanbulStamp, monthBounds } from "@/lib/dates";
+import { sql } from "@/lib/db";
+import type { ContractPhase } from "@/lib/dates";
+
+type Row = Record<string, unknown>;
+
+function str(row: Row, key: string): string {
+  const value = row[key];
+  if (value === null || value === undefined) return "";
+  return String(value);
+}
+
+function num(row: Row, key: string): number {
+  const value = Number(row[key] ?? 0);
+  return Number.isFinite(value) ? value : 0;
+}
+
+function bool(row: Row, key: string): boolean {
+  return row[key] === true || row[key] === "t" || row[key] === "true";
+}
+
+export type PersonRow = {
+  id: string;
+  name: string;
+  email: string;
+  role: string;
+  title: string;
+  active: boolean;
+  openCount: number;
+  overdueCount: number;
+};
+
+export type CompanyRow = {
+  id: string;
+  name: string;
+  legalName: string;
+  sector: string;
+  status: string;
+  contactName: string;
+  email: string;
+  phone: string;
+  notes: string;
+  brandCount: number;
+  monthlyTry: number;
+  nextEnd: string;
+};
+
+export type BrandRow = {
+  id: string;
+  companyId: string;
+  name: string;
+  website: string;
+  notes: string;
+};
+
+export type ContractRow = {
+  id: string;
+  companyId: string;
+  companyName: string;
+  brandId: string;
+  brandName: string;
+  service: string;
+  title: string;
+  startDate: string;
+  endDate: string;
+  monthlyFee: number;
+  currency: string;
+  billingDay: number;
+  status: string;
+  autoRenew: boolean;
+  notes: string;
+  phase: ContractPhase;
+  daysLeft: number;
+};
+
+export type RevenueRow = {
+  id: string;
+  contractId: string;
+  companyId: string;
+  companyName: string;
+  brandName: string;
+  service: string;
+  period: string;
+  expected: number;
+  invoiced: number;
+  collected: number;
+  currency: string;
+  status: string;
+  notes: string;
+};
+
+export type ExpenseRow = {
+  id: string;
+  period: string;
+  category: string;
+  vendor: string;
+  service: string;
+  companyId: string;
+  companyName: string;
+  amount: number;
+  currency: string;
+  status: string;
+  notes: string;
+};
+
+export type CampaignRow = {
+  id: string;
+  companyId: string;
+  companyName: string;
+  brandId: string;
+  brandName: string;
+  service: string;
+  platform: string;
+  name: string;
+  status: string;
+  period: string;
+  budget: number;
+  spend: number;
+  resultLabel: string;
+  resultValue: string;
+  source: string;
+  notes: string;
+  taskCount: number;
+};
+
+export type TaskRow = {
+  id: string;
+  title: string;
+  description: string;
+  companyId: string;
+  companyName: string;
+  brandId: string;
+  brandName: string;
+  service: string;
+  column: string;
+  priority: string;
+  assigneeId: string;
+  assigneeName: string;
+  reporterId: string;
+  reporterName: string;
+  due: string;
+  contractId: string;
+  campaignId: string;
+  campaignName: string;
+  overdue: boolean;
+  updatedAt: string;
+};
+
+export type TaskEvent = { id: string; actor: string; body: string; at: string };
+
+export type CredentialRow = {
+  id: string;
+  companyId: string;
+  brandId: string;
+  brandName: string;
+  kind: string;
+  label: string;
+  url: string;
+  username: string;
+  externalRef: string;
+  notes: string;
+  hasSecret: boolean;
+};
+
+export type StoreRow = {
+  id: string;
+  companyId: string;
+  companyName: string;
+  name: string;
+  domain: string;
+  planName: string;
+  source: string;
+};
+
+export type JobRow = {
+  id: string;
+  provider: string;
+  kind: string;
+  service: string;
+  companyName: string;
+  taskId: string;
+  taskTitle: string;
+  prompt: string;
+  result: string;
+  status: string;
+  createdAt: string;
+};
+
+export type MoneyBucket = { service: string; currency: string; amount: number };
+
+const taskSelect = `
+  select
+    t.id, t.title, t.description, t.company_id, t.brand_id, t.service, t.column_key, t.priority,
+    t.assignee_id, t.reporter_id, t.due_date, t.contract_id, t.campaign_id, t.updated_at,
+    coalesce(c.name, '') as company_name,
+    coalesce(b.name, '') as brand_name,
+    coalesce(a.name, '') as assignee_name,
+    coalesce(r.name, '') as reporter_name,
+    coalesce(camp.name, '') as campaign_name
+  from tasks t
+  left join companies c on c.id = t.company_id
+  left join brands b on b.id = t.brand_id
+  left join people a on a.id = t.assignee_id
+  left join people r on r.id = t.reporter_id
+  left join campaigns camp on camp.id = t.campaign_id
+`;
+
+function mapTask(row: Row, today: string): TaskRow {
+  const due = str(row, "due_date");
+  const column = str(row, "column_key");
+  return {
+    id: str(row, "id"),
+    title: str(row, "title"),
+    description: str(row, "description"),
+    companyId: str(row, "company_id"),
+    companyName: str(row, "company_name"),
+    brandId: str(row, "brand_id"),
+    brandName: str(row, "brand_name"),
+    service: str(row, "service"),
+    column,
+    priority: str(row, "priority"),
+    assigneeId: str(row, "assignee_id"),
+    assigneeName: str(row, "assignee_name"),
+    reporterId: str(row, "reporter_id"),
+    reporterName: str(row, "reporter_name"),
+    due,
+    contractId: str(row, "contract_id"),
+    campaignId: str(row, "campaign_id"),
+    campaignName: str(row, "campaign_name"),
+    overdue: Boolean(due) && column !== "done" && due < today,
+    updatedAt: str(row, "updated_at"),
+  };
+}
+
+export async function listPeople(today: string): Promise<PersonRow[]> {
+  const rows = await sql<Row>(
+    `select p.*,
+      (select count(*) from tasks t where t.assignee_id = p.id and t.column_key <> 'done') as open_count,
+      (select count(*) from tasks t where t.assignee_id = p.id and t.column_key <> 'done' and t.due_date is not null and t.due_date < $1) as overdue_count
+     from people p
+     order by p.name
+     limit 200`,
+    [today],
+  );
+  return rows.map((row) => ({
+    id: str(row, "id"),
+    name: str(row, "name"),
+    email: str(row, "email"),
+    role: str(row, "role"),
+    title: str(row, "title"),
+    active: bool(row, "active"),
+    openCount: num(row, "open_count"),
+    overdueCount: num(row, "overdue_count"),
+  }));
+}
+
+export async function listCompanies(today: string, query = ""): Promise<CompanyRow[]> {
+  const needle = query.replace(/[%_\\]/g, "").slice(0, 60);
+  const rows = await sql<Row>(
+    `select c.*,
+      (select count(*) from brands b where b.company_id = c.id) as brand_count,
+      (select coalesce(sum(monthly_fee), 0) from contracts k where k.company_id = c.id and k.status = 'active' and k.currency = 'TRY') as monthly_try,
+      (select min(end_date) from contracts k where k.company_id = c.id and k.status = 'active' and k.end_date >= $1) as next_end
+     from companies c
+     where ($2 = '' or c.name ilike '%' || $2 || '%' or c.sector ilike '%' || $2 || '%')
+     order by case c.status when 'active' then 0 when 'paused' then 1 else 2 end, c.name
+     limit 200`,
+    [today, needle],
+  );
+  return rows.map((row) => ({
+    id: str(row, "id"),
+    name: str(row, "name"),
+    legalName: str(row, "legal_name"),
+    sector: str(row, "sector"),
+    status: str(row, "status"),
+    contactName: str(row, "contact_name"),
+    email: str(row, "email"),
+    phone: str(row, "phone"),
+    notes: str(row, "notes"),
+    brandCount: num(row, "brand_count"),
+    monthlyTry: num(row, "monthly_try"),
+    nextEnd: str(row, "next_end"),
+  }));
+}
+
+export async function listBrands(): Promise<BrandRow[]> {
+  const rows = await sql<Row>("select * from brands order by name limit 400");
+  return rows.map((row) => ({
+    id: str(row, "id"),
+    companyId: str(row, "company_id"),
+    name: str(row, "name"),
+    website: str(row, "website"),
+    notes: str(row, "notes"),
+  }));
+}
+
+export async function listContracts(today: string, service = ""): Promise<ContractRow[]> {
+  const rows = await sql<Row>(
+    `select k.*, c.name as company_name, coalesce(b.name, '') as brand_name
+     from contracts k
+     join companies c on c.id = k.company_id
+     left join brands b on b.id = k.brand_id
+     where ($1 = '' or k.service = $1)
+     order by k.end_date, c.name
+     limit 400`,
+    [service],
+  );
+  return rows.map((row) => {
+    const endDate = str(row, "end_date");
+    const status = str(row, "status");
+    return {
+      id: str(row, "id"),
+      companyId: str(row, "company_id"),
+      companyName: str(row, "company_name"),
+      brandId: str(row, "brand_id"),
+      brandName: str(row, "brand_name"),
+      service: str(row, "service"),
+      title: str(row, "title"),
+      startDate: str(row, "start_date"),
+      endDate,
+      monthlyFee: num(row, "monthly_fee"),
+      currency: str(row, "currency"),
+      billingDay: num(row, "billing_day"),
+      status,
+      autoRenew: bool(row, "auto_renew"),
+      notes: str(row, "notes"),
+      phase: contractPhase(status, endDate, today),
+      daysLeft: daysUntil(today, endDate),
+    };
+  });
+}
+
+export async function forecast(period: string): Promise<MoneyBucket[]> {
+  const { start, end } = monthBounds(period);
+  const rows = await sql<Row>(
+    `select service, currency, coalesce(sum(monthly_fee), 0) as amount
+     from contracts
+     where status = 'active' and start_date <= $1 and end_date >= $2
+     group by service, currency
+     order by service`,
+    [end, start],
+  );
+  return rows.map((row) => ({
+    service: str(row, "service"),
+    currency: str(row, "currency"),
+    amount: num(row, "amount"),
+  }));
+}
+
+export async function listRevenue(period: string): Promise<RevenueRow[]> {
+  const rows = await sql<Row>(
+    `select r.*, c.name as company_name, coalesce(b.name, '') as brand_name
+     from revenue_entries r
+     join companies c on c.id = r.company_id
+     left join brands b on b.id = r.brand_id
+     where r.period = $1
+     order by r.service, c.name
+     limit 400`,
+    [period],
+  );
+  return rows.map((row) => ({
+    id: str(row, "id"),
+    contractId: str(row, "contract_id"),
+    companyId: str(row, "company_id"),
+    companyName: str(row, "company_name"),
+    brandName: str(row, "brand_name"),
+    service: str(row, "service"),
+    period: str(row, "period"),
+    expected: num(row, "expected_amount"),
+    invoiced: num(row, "invoiced_amount"),
+    collected: num(row, "collected_amount"),
+    currency: str(row, "currency"),
+    status: str(row, "status"),
+    notes: str(row, "notes"),
+  }));
+}
+
+export async function ensureMonth(period: string) {
+  const { start, end } = monthBounds(period);
+  await sql(
+    `insert into revenue_entries (
+      id, contract_id, company_id, brand_id, service, period,
+      expected_amount, invoiced_amount, collected_amount, currency, status, notes, is_sample
+    )
+    select
+      'r_' || $1 || '_' || c.id,
+      c.id, c.company_id, c.brand_id, c.service, $1,
+      c.monthly_fee, 0, 0, c.currency, 'planned', '', c.is_sample
+    from contracts c
+    where c.status = 'active' and c.start_date <= $2 and c.end_date >= $3
+      and not exists (
+        select 1 from revenue_entries r where r.contract_id = c.id and r.period = $1
+      )`,
+    [period, end, start],
+  );
+}
+
+export async function listExpenses(period: string): Promise<ExpenseRow[]> {
+  const rows = await sql<Row>(
+    `select e.*, coalesce(c.name, '') as company_name
+     from expenses e
+     left join companies c on c.id = e.company_id
+     where e.period = $1
+     order by e.category, e.vendor
+     limit 400`,
+    [period],
+  );
+  return rows.map((row) => ({
+    id: str(row, "id"),
+    period: str(row, "period"),
+    category: str(row, "category"),
+    vendor: str(row, "vendor"),
+    service: str(row, "service"),
+    companyId: str(row, "company_id"),
+    companyName: str(row, "company_name"),
+    amount: num(row, "amount"),
+    currency: str(row, "currency"),
+    status: str(row, "status"),
+    notes: str(row, "notes"),
+  }));
+}
+
+export async function listTasks(
+  filter: { service?: string; assigneeId?: string; companyId?: string; reporterId?: string },
+  today: string,
+): Promise<TaskRow[]> {
+  const rows = await sql<Row>(
+    `${taskSelect}
+     where ($1 = '' or t.service = $1)
+       and ($2 = '' or t.assignee_id = $2)
+       and ($3 = '' or t.company_id = $3)
+       and ($4 = '' or t.reporter_id = $4)
+     order by t.sort_order, t.due_date is null, t.due_date, t.title
+     limit 500`,
+    [filter.service ?? "", filter.assigneeId ?? "", filter.companyId ?? "", filter.reporterId ?? ""],
+  );
+  return rows.map((row) => mapTask(row, today));
+}
+
+export async function getTask(id: string, today: string): Promise<{ task: TaskRow; events: TaskEvent[] } | null> {
+  const rows = await sql<Row>(`${taskSelect} where t.id = $1`, [id]);
+  if (!rows[0]) return null;
+  const events = await sql<Row>(
+    `select id, actor_name, body, created_at from task_events where task_id = $1 order by created_at desc limit 40`,
+    [id],
+  );
+  return {
+    task: mapTask(rows[0], today),
+    events: events.map((row) => ({
+      id: str(row, "id"),
+      actor: str(row, "actor_name"),
+      body: str(row, "body"),
+      at: istanbulStamp(row.created_at),
+    })),
+  };
+}
+
+export async function listCampaigns(filter: { service?: string; period?: string; companyId?: string }): Promise<CampaignRow[]> {
+  const rows = await sql<Row>(
+    `select camp.*, c.name as company_name, coalesce(b.name, '') as brand_name,
+      (select count(*) from tasks t where t.campaign_id = camp.id) as task_count
+     from campaigns camp
+     join companies c on c.id = camp.company_id
+     left join brands b on b.id = camp.brand_id
+     where ($1 = '' or camp.service = $1)
+       and ($2 = '' or camp.period = $2)
+       and ($3 = '' or camp.company_id = $3)
+     order by camp.period desc, camp.name
+     limit 300`,
+    [filter.service ?? "", filter.period ?? "", filter.companyId ?? ""],
+  );
+  return rows.map((row) => ({
+    id: str(row, "id"),
+    companyId: str(row, "company_id"),
+    companyName: str(row, "company_name"),
+    brandId: str(row, "brand_id"),
+    brandName: str(row, "brand_name"),
+    service: str(row, "service"),
+    platform: str(row, "platform"),
+    name: str(row, "name"),
+    status: str(row, "status"),
+    period: str(row, "period"),
+    budget: num(row, "budget"),
+    spend: num(row, "spend"),
+    resultLabel: str(row, "result_label"),
+    resultValue: str(row, "result_value"),
+    source: str(row, "source"),
+    notes: str(row, "notes"),
+    taskCount: num(row, "task_count"),
+  }));
+}
+
+export async function getCompany(id: string, today: string) {
+  const rows = await sql<Row>("select * from companies where id = $1", [id]);
+  if (!rows[0]) return null;
+  const row = rows[0];
+  const brands = await sql<Row>("select * from brands where company_id = $1 order by name", [id]);
+  const contracts = (await listContracts(today)).filter((item) => item.companyId === id);
+  const credentials = await sql<Row>(
+    `select cr.id, cr.company_id, cr.brand_id, cr.kind, cr.label, cr.url, cr.username, cr.external_ref, cr.notes,
+      (cr.secret <> '') as has_secret, coalesce(b.name, '') as brand_name
+     from credentials cr
+     left join brands b on b.id = cr.brand_id
+     where cr.company_id = $1
+     order by cr.kind, cr.label`,
+    [id],
+  );
+  return {
+    company: {
+      id: str(row, "id"),
+      name: str(row, "name"),
+      legalName: str(row, "legal_name"),
+      sector: str(row, "sector"),
+      status: str(row, "status"),
+      contactName: str(row, "contact_name"),
+      email: str(row, "email"),
+      phone: str(row, "phone"),
+      notes: str(row, "notes"),
+    },
+    brands: brands.map((item) => ({
+      id: str(item, "id"),
+      companyId: str(item, "company_id"),
+      name: str(item, "name"),
+      website: str(item, "website"),
+      notes: str(item, "notes"),
+    })),
+    contracts,
+    credentials: credentials.map(mapCredential),
+    tasks: await listTasks({ companyId: id }, today),
+    campaigns: await listCampaigns({ companyId: id }),
+  };
+}
+
+function mapCredential(row: Row): CredentialRow {
+  return {
+    id: str(row, "id"),
+    companyId: str(row, "company_id"),
+    brandId: str(row, "brand_id"),
+    brandName: str(row, "brand_name"),
+    kind: str(row, "kind"),
+    label: str(row, "label"),
+    url: str(row, "url"),
+    username: str(row, "username"),
+    externalRef: str(row, "external_ref"),
+    notes: str(row, "notes"),
+    hasSecret: bool(row, "has_secret"),
+  };
+}
+
+export async function listCredentialRefs(kind: string) {
+  const rows = await sql<Row>(
+    `select cr.id, cr.company_id, cr.brand_id, cr.external_ref, cr.label, c.name as company_name, coalesce(b.name, '') as brand_name
+     from credentials cr
+     join companies c on c.id = cr.company_id
+     left join brands b on b.id = cr.brand_id
+     where cr.kind = $1 and cr.external_ref <> ''
+     limit 50`,
+    [kind],
+  );
+  return rows.map((row) => ({
+    id: str(row, "id"),
+    companyId: str(row, "company_id"),
+    brandId: str(row, "brand_id"),
+    externalRef: str(row, "external_ref"),
+    label: str(row, "label"),
+    companyName: str(row, "company_name"),
+    brandName: str(row, "brand_name"),
+  }));
+}
+
+export async function listStores(): Promise<StoreRow[]> {
+  const rows = await sql<Row>(
+    `select s.*, coalesce(c.name, '') as company_name
+     from shopify_stores s
+     left join companies c on c.id = s.company_id
+     order by s.source, s.name
+     limit 100`,
+  );
+  return rows.map((row) => ({
+    id: str(row, "id"),
+    companyId: str(row, "company_id"),
+    companyName: str(row, "company_name"),
+    name: str(row, "name"),
+    domain: str(row, "domain"),
+    planName: str(row, "plan_name"),
+    source: str(row, "source"),
+  }));
+}
+
+export async function listJobs(): Promise<JobRow[]> {
+  const rows = await sql<Row>(
+    `select j.*, coalesce(c.name, '') as company_name, coalesce(t.title, '') as task_title
+     from agent_jobs j
+     left join companies c on c.id = j.company_id
+     left join tasks t on t.id = j.task_id
+     order by j.created_at desc
+     limit 40`,
+  );
+  return rows.map((row) => ({
+    id: str(row, "id"),
+    provider: str(row, "provider"),
+    kind: str(row, "kind"),
+    service: str(row, "service"),
+    companyName: str(row, "company_name"),
+    taskId: str(row, "task_id"),
+    taskTitle: str(row, "task_title"),
+    prompt: str(row, "prompt"),
+    result: str(row, "result"),
+    status: str(row, "status"),
+    createdAt: istanbulStamp(row.created_at),
+  }));
+}
+
+export async function credentialCounts(): Promise<{ kind: string; count: number }[]> {
+  const rows = await sql<Row>("select kind, count(*) as count from credentials group by kind order by kind");
+  return rows.map((row) => ({ kind: str(row, "kind"), count: num(row, "count") }));
+}
+
+export async function sampleCompanyCount(): Promise<number> {
+  const rows = await sql<Row>("select count(*) as count from companies where is_sample = true");
+  return num(rows[0] ?? {}, "count");
+}
+
+export async function revealCredential(id: string): Promise<string | null> {
+  const rows = await sql<Row>("select secret from credentials where id = $1", [id]);
+  if (!rows[0]) return null;
+  return str(rows[0], "secret");
+}
+
+export function newId(): string {
+  return randomUUID();
+}

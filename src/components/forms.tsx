@@ -1,0 +1,1044 @@
+"use client";
+
+import { useActionState, useEffect, useRef, useState, useTransition, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
+import { Button, buttonVariants } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Field, Select } from "@/components/fields";
+import { idleState, type ActionState } from "@/lib/action-state";
+import {
+  CAMPAIGN_STATUSES,
+  CAMPAIGN_STATUS_LABEL,
+  COLUMN_LABEL,
+  COLUMNS,
+  COMPANY_STATUSES,
+  COMPANY_STATUS_LABEL,
+  CONTRACT_STATUSES,
+  CONTRACT_STATUS_LABEL,
+  CREDENTIAL_KINDS,
+  CREDENTIAL_KIND_LABEL,
+  CURRENCIES,
+  EXPENSE_CATEGORIES,
+  EXPENSE_CATEGORY_LABEL,
+  EXPENSE_STATUSES,
+  EXPENSE_STATUS_LABEL,
+  JOB_KINDS,
+  JOB_KIND_LABEL,
+  PLATFORMS,
+  PLATFORM_LABEL,
+  PRIORITIES,
+  PRIORITY_LABEL,
+  PROVIDERS,
+  PROVIDER_LABEL,
+  REVENUE_STATUSES,
+  REVENUE_STATUS_LABEL,
+  ROLES,
+  ROLE_LABEL,
+  SERVICES,
+  SERVICE_LABEL,
+} from "@/lib/labels";
+import { cn } from "@/lib/utils";
+import { clearSample, deleteCredential, deleteExpense, deleteTask, loadSample, openMonth, revealSecret, saveBrand, saveCampaign, saveCompany, saveContract, saveCredential, saveExpense, savePerson, saveRevenue, saveTask, createJob, createPerson, syncGa4, syncMeta, syncShopify } from "@/app/actions";
+
+export type Choice = { id: string; name: string; companyId?: string };
+
+export function BoundForm({
+  action,
+  children,
+  submitLabel,
+  danger = false,
+  onDone,
+}: {
+  action: (prev: ActionState, form: FormData) => Promise<ActionState>;
+  children: ReactNode;
+  submitLabel: string;
+  danger?: boolean;
+  onDone?: () => void;
+}) {
+  const [state, formAction, pending] = useActionState(action, idleState);
+  const router = useRouter();
+  const wasPending = useRef(false);
+  useEffect(() => {
+    if (pending) {
+      wasPending.current = true;
+      return;
+    }
+    if (!wasPending.current || !state.done) return;
+    wasPending.current = false;
+    onDone?.();
+    if (state.go) router.push(state.go);
+    else router.refresh();
+  }, [onDone, pending, router, state]);
+
+  return (
+    <form action={formAction} className="grid gap-3">
+      {children}
+      {state.error ? (
+        <p role="alert" className="text-sm text-destructive">
+          {state.error}
+        </p>
+      ) : null}
+      <Button type="submit" variant={danger ? "destructive" : "default"} disabled={pending}>
+        {pending ? "Kaydediliyor…" : submitLabel}
+      </Button>
+    </form>
+  );
+}
+
+function FormDialog({
+  label,
+  title,
+  description,
+  action,
+  submitLabel,
+  variant = "default",
+  children,
+}: {
+  label: string;
+  title: string;
+  description?: string;
+  action: (prev: ActionState, form: FormData) => Promise<ActionState>;
+  submitLabel: string;
+  variant?: "default" | "outline" | "secondary";
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const [session, setSession] = useState(0);
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (next) setSession((value) => value + 1);
+      }}
+    >
+      <DialogTrigger className={cn(buttonVariants({ variant }))}>{label}</DialogTrigger>
+      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-xl">
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+          {description ? <DialogDescription>{description}</DialogDescription> : null}
+        </DialogHeader>
+        {open ? (
+          <BoundForm key={session} action={action} submitLabel={submitLabel} onDone={() => setOpen(false)}>
+            {children}
+          </BoundForm>
+        ) : null}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export function CompanyDialog() {
+  return (
+    <FormDialog label="Firma ekle" title="Yeni firma" action={saveCompany} submitLabel="Firmayı kaydet">
+      <CompanyFields />
+    </FormDialog>
+  );
+}
+
+export function CompanyFields({
+  company,
+}: {
+  company?: {
+    id: string;
+    name: string;
+    legalName: string;
+    sector: string;
+    status: string;
+    contactName: string;
+    email: string;
+    phone: string;
+    notes: string;
+  };
+}) {
+  return (
+    <>
+      {company ? <input type="hidden" name="id" value={company.id} /> : null}
+      <Field label="Firma adı">
+        <Input name="name" required defaultValue={company?.name} maxLength={120} />
+      </Field>
+      <Field label="Ünvan">
+        <Input name="legal_name" defaultValue={company?.legalName} maxLength={160} />
+      </Field>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Sektör">
+          <Input name="sector" defaultValue={company?.sector} maxLength={80} />
+        </Field>
+        <Field label="Durum">
+          <Select name="status" defaultValue={company?.status ?? "active"}>
+            {COMPANY_STATUSES.map((status) => (
+              <option key={status} value={status}>
+                {COMPANY_STATUS_LABEL[status]}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      </div>
+      <Field label="İlgili kişi">
+        <Input name="contact_name" defaultValue={company?.contactName} maxLength={120} />
+      </Field>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="E-posta">
+          <Input name="email" type="email" defaultValue={company?.email} maxLength={160} />
+        </Field>
+        <Field label="Telefon">
+          <Input name="phone" defaultValue={company?.phone} maxLength={40} />
+        </Field>
+      </div>
+      <Field label="Not">
+        <Textarea name="notes" defaultValue={company?.notes} />
+      </Field>
+    </>
+  );
+}
+
+export function CompanyEdit({ company }: { company: Parameters<typeof CompanyFields>[0]["company"] }) {
+  return (
+    <BoundForm action={saveCompany} submitLabel="Firmayı güncelle">
+      <CompanyFields company={company} />
+    </BoundForm>
+  );
+}
+
+export function BrandDialog({ companyId }: { companyId: string }) {
+  return (
+    <FormDialog label="Marka ekle" title="Yeni marka" action={saveBrand} submitLabel="Markayı kaydet" variant="outline">
+      <input type="hidden" name="company_id" value={companyId} />
+      <Field label="Marka adı">
+        <Input name="name" required maxLength={120} />
+      </Field>
+      <Field label="Site">
+        <Input name="website" placeholder="https://" maxLength={300} />
+      </Field>
+      <Field label="Not">
+        <Textarea name="notes" />
+      </Field>
+    </FormDialog>
+  );
+}
+
+export function ContractDialog({
+  companies,
+  brands,
+  companyId,
+}: {
+  companies: Choice[];
+  brands: Choice[];
+  companyId?: string;
+}) {
+  return (
+    <FormDialog label="Sözleşme ekle" title="Yeni sözleşme" description="Aylık ücret, hizmet hattına göre deftere düşer." action={saveContract} submitLabel="Sözleşmeyi kaydet">
+      <ContractFields companies={companies} brands={brands} companyId={companyId} />
+    </FormDialog>
+  );
+}
+
+function ContractFields({
+  companies,
+  brands,
+  companyId,
+}: {
+  companies: Choice[];
+  brands: Choice[];
+  companyId?: string;
+}) {
+  const [company, setCompany] = useState(companyId ?? companies[0]?.id ?? "");
+  const visible = brands.filter((brand) => !company || brand.companyId === company);
+  return (
+    <>
+      {companyId ? <input type="hidden" name="company_id" value={companyId} /> : (
+        <Field label="Firma">
+          <Select name="company_id" value={company} onChange={(event) => setCompany(event.target.value)} required>
+            {companies.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      )}
+      <Field label="Marka">
+        <Select name="brand_id" defaultValue="">
+          <option value="">Firma geneli</option>
+          {visible.map((item) => (
+            <option key={item.id} value={item.id}>
+              {item.name}
+            </option>
+          ))}
+        </Select>
+      </Field>
+      <Field label="Ad">
+        <Input name="title" required maxLength={160} />
+      </Field>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Hizmet">
+          <ServiceSelect />
+        </Field>
+        <Field label="Durum">
+          <Select name="status" defaultValue="active">
+            {CONTRACT_STATUSES.map((status) => (
+              <option key={status} value={status}>
+                {CONTRACT_STATUS_LABEL[status]}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Başlangıç">
+          <Input name="start_date" type="date" required />
+        </Field>
+        <Field label="Bitiş">
+          <Input name="end_date" type="date" required />
+        </Field>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-3">
+        <Field label="Aylık ücret">
+          <Input name="monthly_fee" inputMode="decimal" required defaultValue="0" />
+        </Field>
+        <Field label="Para birimi">
+          <Select name="currency" defaultValue="TRY">
+            {CURRENCIES.map((currency) => (
+              <option key={currency}>{currency}</option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="Fatura günü">
+          <Input name="billing_day" type="number" min={1} max={28} defaultValue={1} />
+        </Field>
+      </div>
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" name="auto_renew" value="1" />
+        Bitişte yenilemeyi hatırlat
+      </label>
+      <Field label="Not">
+        <Textarea name="notes" />
+      </Field>
+    </>
+  );
+}
+
+export function TaskDialog({
+  companies,
+  brands,
+  people,
+  campaigns,
+  companyId,
+  service,
+}: {
+  companies: Choice[];
+  brands: Choice[];
+  people: Choice[];
+  campaigns: Choice[];
+  companyId?: string;
+  service?: string;
+}) {
+  return (
+    <FormDialog label="Görev aç" title="Yeni görev" action={saveTask} submitLabel="Görevi aç">
+      <TaskFields
+        companies={companies}
+        brands={brands}
+        people={people}
+        campaigns={campaigns}
+        companyId={companyId}
+        service={service}
+      />
+    </FormDialog>
+  );
+}
+
+export function TaskFields({
+  companies,
+  brands,
+  people,
+  campaigns,
+  companyId,
+  service,
+  task,
+}: {
+  companies: Choice[];
+  brands: Choice[];
+  people: Choice[];
+  campaigns: Choice[];
+  companyId?: string;
+  service?: string;
+  task?: {
+    id: string;
+    title: string;
+    description: string;
+    companyId: string;
+    brandId: string;
+    service: string;
+    column: string;
+    priority: string;
+    assigneeId: string;
+    reporterId: string;
+    due: string;
+    campaignId: string;
+  };
+}) {
+  const [company, setCompany] = useState(task?.companyId || companyId || "");
+  const visibleBrands = brands.filter((brand) => !company || brand.companyId === company);
+  const visibleCampaigns = campaigns.filter((item) => !company || item.companyId === company);
+  return (
+    <>
+      {task ? <input type="hidden" name="id" value={task.id} /> : null}
+      {companyId && !task ? <input type="hidden" name="company_id" value={companyId} /> : null}
+      <Field label="Görev">
+        <Input name="title" required defaultValue={task?.title} maxLength={180} />
+      </Field>
+      <Field label="Açıklama">
+        <Textarea name="description" defaultValue={task?.description} />
+      </Field>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Sütun">
+          <Select name="column_key" defaultValue={task?.column ?? "todo"}>
+            {COLUMNS.map((column) => (
+              <option key={column} value={column}>
+                {COLUMN_LABEL[column]}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="Öncelik">
+          <Select name="priority" defaultValue={task?.priority ?? "normal"}>
+            {PRIORITIES.map((priority) => (
+              <option key={priority} value={priority}>
+                {PRIORITY_LABEL[priority]}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      </div>
+      {!companyId || task ? (
+        <Field label="Firma">
+          <Select name="company_id" value={company} onChange={(event) => setCompany(event.target.value)}>
+            <option value="">Bağsız</option>
+            {companies.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      ) : null}
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Marka">
+          <Select name="brand_id" defaultValue={task?.brandId ?? ""}>
+            <option value="">Seçilmedi</option>
+            {visibleBrands.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="Hizmet">
+          <ServiceSelect value={task?.service || service || ""} allowEmpty />
+        </Field>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Atanan">
+          <Select name="assignee_id" defaultValue={task?.assigneeId ?? ""}>
+            <option value="">Kimse</option>
+            {people.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="Atayan">
+          <Select name="reporter_id" defaultValue={task?.reporterId ?? ""}>
+            <option value="">Kimse</option>
+            {people.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Termin">
+          <Input name="due_date" type="date" defaultValue={task?.due ?? ""} />
+        </Field>
+        <Field label="Bağlı kampanya">
+          <Select name="campaign_id" defaultValue={task?.campaignId ?? ""}>
+            <option value="">Yok</option>
+            {visibleCampaigns.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      </div>
+    </>
+  );
+}
+
+function ServiceSelect({ value, allowEmpty = false }: { value?: string; allowEmpty?: boolean }) {
+  return (
+    <Select name="service" defaultValue={value ?? (allowEmpty ? "" : "seo")}>
+      {allowEmpty ? <option value="">Seçilmedi</option> : null}
+      {SERVICES.map((service) => (
+        <option key={service} value={service}>
+          {SERVICE_LABEL[service]}
+        </option>
+      ))}
+    </Select>
+  );
+}
+
+export function ExpenseDialog({ companies, period }: { companies: Choice[]; period: string }) {
+  return (
+    <FormDialog label="Gider ekle" title="Yeni gider" action={saveExpense} submitLabel="Gideri kaydet">
+      <input type="hidden" name="period" value={period} />
+      <Field label="Kalem">
+        <Select name="category" defaultValue="diger">
+          {EXPENSE_CATEGORIES.map((category) => (
+            <option key={category} value={category}>
+              {EXPENSE_CATEGORY_LABEL[category]}
+            </option>
+          ))}
+        </Select>
+      </Field>
+      <Field label="Kime">
+        <Input name="vendor" maxLength={120} />
+      </Field>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Tutar">
+          <Input name="amount" inputMode="decimal" required defaultValue="0" />
+        </Field>
+        <Field label="Durum">
+          <Select name="status" defaultValue="planned">
+            {EXPENSE_STATUSES.map((status) => (
+              <option key={status} value={status}>
+                {EXPENSE_STATUS_LABEL[status]}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      </div>
+      <Field label="Hizmet">
+        <ServiceSelect allowEmpty value="" />
+      </Field>
+      <Field label="Firma">
+        <Select name="company_id" defaultValue="">
+          <option value="">Ajans geneli</option>
+          {companies.map((item) => (
+            <option key={item.id} value={item.id}>
+              {item.name}
+            </option>
+          ))}
+        </Select>
+      </Field>
+      <Field label="Not">
+        <Textarea name="notes" />
+      </Field>
+    </FormDialog>
+  );
+}
+
+export function RevenueForm({
+  id,
+  expected,
+  invoiced,
+  collected,
+  status,
+  notes,
+}: {
+  id: string;
+  expected: number;
+  invoiced: number;
+  collected: number;
+  status: string;
+  notes: string;
+}) {
+  return (
+    <BoundForm action={saveRevenue} submitLabel="Satırı kaydet">
+      <input type="hidden" name="id" value={id} />
+      <div className="grid gap-2 sm:grid-cols-4">
+        <Field label="Kesilecek">
+          <Input name="expected_amount" inputMode="decimal" defaultValue={String(expected)} />
+        </Field>
+        <Field label="Faturalanan">
+          <Input name="invoiced_amount" inputMode="decimal" defaultValue={String(invoiced)} />
+        </Field>
+        <Field label="Tahsil">
+          <Input name="collected_amount" inputMode="decimal" defaultValue={String(collected)} />
+        </Field>
+        <Field label="Durum">
+          <Select name="status" defaultValue={status}>
+            {REVENUE_STATUSES.map((item) => (
+              <option key={item} value={item}>
+                {REVENUE_STATUS_LABEL[item]}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      </div>
+      <Field label="Not">
+        <Input name="notes" defaultValue={notes} maxLength={400} />
+      </Field>
+    </BoundForm>
+  );
+}
+
+export function CredentialDialog({ companyId, brands }: { companyId: string; brands: Choice[] }) {
+  return (
+    <FormDialog label="Bilgi ekle" title="Panel kaydı" description="Şifre sayfada düz metin olarak durmaz. Göstermek ayrıca istenir." action={saveCredential} submitLabel="Kaydı sakla" variant="outline">
+      <input type="hidden" name="company_id" value={companyId} />
+      <Field label="Tür">
+        <Select name="kind" defaultValue="wordpress">
+          {CREDENTIAL_KINDS.map((kind) => (
+            <option key={kind} value={kind}>
+              {CREDENTIAL_KIND_LABEL[kind]}
+            </option>
+          ))}
+        </Select>
+      </Field>
+      <Field label="Ad">
+        <Input name="label" required maxLength={120} />
+      </Field>
+      <Field label="Marka">
+        <Select name="brand_id" defaultValue="">
+          <option value="">Firma geneli</option>
+          {brands.map((item) => (
+            <option key={item.id} value={item.id}>
+              {item.name}
+            </option>
+          ))}
+        </Select>
+      </Field>
+      <Field label="Adres">
+        <Input name="url" placeholder="https://" />
+      </Field>
+      <Field label="Kullanıcı">
+        <Input name="username" maxLength={120} />
+      </Field>
+      <Field label="Gizli bilgi">
+        <Input name="secret" type="password" autoComplete="new-password" maxLength={2000} />
+      </Field>
+      <Field label="Dış numara">
+        <Input name="external_ref" placeholder="GA4 mülk no, act_ reklam hesabı, alan adı" maxLength={160} />
+      </Field>
+      <Field label="Not">
+        <Textarea name="notes" />
+      </Field>
+    </FormDialog>
+  );
+}
+
+export function SecretReveal({ id, hasSecret }: { id: string; hasSecret: boolean }) {
+  const [secret, setSecret] = useState("");
+  const [error, setError] = useState("");
+  const [pending, start] = useTransition();
+  if (!hasSecret) return <span className="text-xs text-muted-foreground">Gizli alan boş</span>;
+  return (
+    <div className="grid gap-1">
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        disabled={pending}
+        onClick={() =>
+          start(async () => {
+            const result = await revealSecret(id);
+            if (result.error) setError(result.error);
+            else setSecret(result.secret || "Kayıtlı gizli bilgi yok.");
+          })
+        }
+      >
+        {pending ? "Açılıyor…" : secret ? "Gizli" : "Göster"}
+      </Button>
+      {secret ? <p className="font-mono text-xs break-all">{secret}</p> : null}
+      {error ? <p className="text-xs text-destructive">{error}</p> : null}
+    </div>
+  );
+}
+
+export function DeleteCredential({ id }: { id: string }) {
+  return (
+    <BoundForm action={deleteCredential} submitLabel="Kaydı sil" danger>
+      <input type="hidden" name="id" value={id} />
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" name="confirm" value="1" required />
+        Silmeyi onaylıyorum
+      </label>
+    </BoundForm>
+  );
+}
+
+export function DeleteExpense({ id }: { id: string }) {
+  return (
+    <BoundForm action={deleteExpense} submitLabel="Sil">
+      <input type="hidden" name="id" value={id} />
+    </BoundForm>
+  );
+}
+
+export function DeleteTask({ id }: { id: string }) {
+  return (
+    <BoundForm action={deleteTask} submitLabel="Görevi sil" danger>
+      <input type="hidden" name="id" value={id} />
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" name="confirm" value="1" required />
+        Silmeyi onaylıyorum
+      </label>
+    </BoundForm>
+  );
+}
+
+export function CampaignDialog({
+  companies,
+  brands,
+  period,
+  companyId,
+  service,
+}: {
+  companies: Choice[];
+  brands: Choice[];
+  period: string;
+  companyId?: string;
+  service?: string;
+}) {
+  return (
+    <FormDialog label="İş kaydı" title="Kampanya veya SEO işi" description="Reklam ya da SEO işi göreve bağlanabilir. Canlı çekim aynı tabloya yazılır." action={saveCampaign} submitLabel="Kaydı aç" variant="outline">
+      <CampaignFields companies={companies} brands={brands} period={period} companyId={companyId} service={service} />
+    </FormDialog>
+  );
+}
+
+function CampaignFields({
+  companies,
+  brands,
+  period,
+  companyId,
+  service,
+}: {
+  companies: Choice[];
+  brands: Choice[];
+  period: string;
+  companyId?: string;
+  service?: string;
+}) {
+  const [company, setCompany] = useState(companyId ?? companies[0]?.id ?? "");
+  const visible = brands.filter((brand) => brand.companyId === company);
+  return (
+    <>
+      <input type="hidden" name="period" value={period} />
+      {companyId ? (
+        <input type="hidden" name="company_id" value={companyId} />
+      ) : (
+        <Field label="Firma">
+          <Select name="company_id" value={company} onChange={(event) => setCompany(event.target.value)}>
+            {companies.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      )}
+      <Field label="Marka">
+        <Select name="brand_id" defaultValue="">
+          <option value="">Firma geneli</option>
+          {visible.map((item) => (
+            <option key={item.id} value={item.id}>
+              {item.name}
+            </option>
+          ))}
+        </Select>
+      </Field>
+      <Field label="Ad">
+        <Input name="name" required maxLength={160} />
+      </Field>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Hizmet">
+          <ServiceSelect value={service || "performance"} />
+        </Field>
+        <Field label="Platform">
+          <Select name="platform" defaultValue="manual">
+            {PLATFORMS.map((platform) => (
+              <option key={platform} value={platform}>
+                {PLATFORM_LABEL[platform]}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Bütçe">
+          <Input name="budget" inputMode="decimal" defaultValue="0" />
+        </Field>
+        <Field label="Harcama">
+          <Input name="spend" inputMode="decimal" defaultValue="0" />
+        </Field>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Sonuç adı">
+          <Input name="result_label" placeholder="Satış, lead, gösterim" maxLength={40} />
+        </Field>
+        <Field label="Sonuç">
+          <Input name="result_value" maxLength={40} />
+        </Field>
+      </div>
+      <Field label="Durum">
+        <Select name="status" defaultValue="active">
+          {CAMPAIGN_STATUSES.map((status) => (
+            <option key={status} value={status}>
+              {CAMPAIGN_STATUS_LABEL[status]}
+            </option>
+          ))}
+        </Select>
+      </Field>
+      <Field label="Not">
+        <Textarea name="notes" />
+      </Field>
+    </>
+  );
+}
+
+export function JobDialog({
+  companies,
+  brands,
+  tasks,
+}: {
+  companies: Choice[];
+  brands: Choice[];
+  tasks: Choice[];
+}) {
+  return (
+    <FormDialog
+      label="Taslak iste"
+      title="Modelden taslak"
+      description="Metin seçtiğiniz modele gider. Şifre ve panel bilgisi yazmayın. Çıktı reklam hesabına gönderilmez."
+      action={createJob}
+      submitLabel="Taslak üret"
+    >
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Model">
+          <Select name="provider" defaultValue="claude">
+            {PROVIDERS.map((provider) => (
+              <option key={provider} value={provider}>
+                {PROVIDER_LABEL[provider]}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="Tür">
+          <Select name="kind" defaultValue="seo_brief">
+            {JOB_KINDS.map((kind) => (
+              <option key={kind} value={kind}>
+                {JOB_KIND_LABEL[kind]}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      </div>
+      <Field label="Hizmet">
+        <ServiceSelect value="seo" />
+      </Field>
+      <Field label="Firma">
+        <Select name="company_id" defaultValue="">
+          <option value="">Seçilmedi</option>
+          {companies.map((item) => (
+            <option key={item.id} value={item.id}>
+              {item.name}
+            </option>
+          ))}
+        </Select>
+      </Field>
+      <Field label="Marka">
+        <Select name="brand_id" defaultValue="">
+          <option value="">Seçilmedi</option>
+          {brands.map((item) => (
+            <option key={item.id} value={item.id}>
+              {item.name}
+            </option>
+          ))}
+        </Select>
+      </Field>
+      <Field label="Göreve bağla">
+        <Select name="task_id" defaultValue="">
+          <option value="">Bağlama</option>
+          {tasks.map((item) => (
+            <option key={item.id} value={item.id}>
+              {item.name}
+            </option>
+          ))}
+        </Select>
+      </Field>
+      <Field label="İstek">
+        <Textarea name="prompt" required placeholder="Kasım yenilemesi için kısa bir SEO briefi yaz." />
+      </Field>
+    </FormDialog>
+  );
+}
+
+export function PersonDialog() {
+  return (
+    <FormDialog label="Kişi ekle" title="Ekibe kişi" action={createPerson} submitLabel="Kişiyi kaydet">
+      <PersonFields />
+    </FormDialog>
+  );
+}
+
+export function PersonFields({
+  person,
+}: {
+  person?: { id: string; name: string; email: string; role: string; title: string; active: boolean };
+}) {
+  return (
+    <>
+      {person ? <input type="hidden" name="id" value={person.id} /> : null}
+      <Field label="Ad">
+        <Input name="name" required defaultValue={person?.name} maxLength={120} />
+      </Field>
+      <Field label="E-posta">
+        <Input name="email" type="email" defaultValue={person?.email} maxLength={160} />
+      </Field>
+      <p className="text-xs text-muted-foreground">
+        E-posta Cursor hesabıyla aynıysa özet, o kişinin işlerini öne alır.
+      </p>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Rol">
+          <Select name="role" defaultValue={person?.role ?? "seo"}>
+            {ROLES.map((role) => (
+              <option key={role} value={role}>
+                {ROLE_LABEL[role]}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="Ünvan">
+          <Input name="title" defaultValue={person?.title} maxLength={120} />
+        </Field>
+      </div>
+      {person ? (
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" name="active" value="1" defaultChecked={person.active} />
+          Aktif
+        </label>
+      ) : null}
+    </>
+  );
+}
+
+export function PersonEdit({ person }: { person: NonNullable<Parameters<typeof PersonFields>[0]["person"]> }) {
+  return (
+    <BoundForm action={savePerson} submitLabel="Kişiyi güncelle">
+      <PersonFields person={person} />
+    </BoundForm>
+  );
+}
+
+export function SampleTools({ count }: { count: number }) {
+  if (count > 0) {
+    return (
+      <div className="rounded-2xl border border-copper/30 bg-card px-4 py-4">
+        <p className="text-sm leading-6">
+          Masada örnek bir stüdyo duruyor: Kuzey Fırın, Lumen, Nora ve diğerleri. Kendi kayıtlarınız kalır. Örnek
+          satırlar silinir.
+        </p>
+        <div className="mt-3">
+          <BoundForm action={clearSample} submitLabel="Örnek kayıtları sil" danger>
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" name="confirm" value="1" required />
+              Örnek kaydı silmeyi onaylıyorum
+            </label>
+          </BoundForm>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="rounded-2xl border border-dashed bg-card px-4 py-4">
+      <p className="text-sm leading-6">Masa sizin kayıtlarınızla duruyor. Örnek stüdyoyu yeniden yükleyebilirsiniz.</p>
+      <div className="mt-3">
+        <SampleLoad />
+      </div>
+    </div>
+  );
+}
+
+function SampleLoad() {
+  const [error, setError] = useState("");
+  const [pending, start] = useTransition();
+  const router = useRouter();
+  return (
+    <div className="grid gap-2">
+      <Button
+        type="button"
+        variant="outline"
+        disabled={pending}
+        onClick={() =>
+          start(async () => {
+            const result = await loadSample();
+            if (result.error) setError(result.error);
+            else router.refresh();
+          })
+        }
+      >
+        {pending ? "Yükleniyor…" : "Örnek stüdyoyu yükle"}
+      </Button>
+      {error ? <p className="text-sm text-destructive">{error}</p> : null}
+    </div>
+  );
+}
+
+export function OpenMonthButton({ period }: { period: string }) {
+  return (
+    <BoundForm action={openMonth} submitLabel="Eksik satırları sözleşmelerden üret">
+      <input type="hidden" name="period" value={period} />
+      <p className="text-sm text-muted-foreground">
+        Yürürlükteki sözleşmelerden bu aya kesilecek satırlar açılır. Olan satırlar değişmez.
+      </p>
+    </BoundForm>
+  );
+}
+
+export function SyncLive({ period }: { period: string }) {
+  const [error, setError] = useState("");
+  const [pending, start] = useTransition();
+  const router = useRouter();
+  return (
+    <div className="flex flex-wrap gap-2">
+      <Button
+        type="button"
+        variant="outline"
+        disabled={pending}
+        onClick={() =>
+          start(async () => {
+            const result = await syncShopify();
+            if (result.error) setError(result.error);
+            else {
+              setError("");
+              router.refresh();
+            }
+          })
+        }
+      >
+        Partner uygulamalarını çek
+      </Button>
+      <BoundForm action={syncGa4} submitLabel="GA4 oturumlarını çek">
+        <input type="hidden" name="period" value={period} />
+      </BoundForm>
+      <BoundForm action={syncMeta} submitLabel="Meta kampanyalarını çek">
+        <input type="hidden" name="period" value={period} />
+      </BoundForm>
+      {error ? <p className="w-full text-sm text-destructive">{error}</p> : null}
+    </div>
+  );
+}
