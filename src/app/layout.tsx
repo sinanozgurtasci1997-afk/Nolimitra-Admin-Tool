@@ -41,7 +41,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             <Suspense fallback={<div className="h-14 border-b" />}>
               <TopBar />
             </Suspense>
-            <main id="icerik" className="mx-auto w-full max-w-6xl px-4 py-6 md:px-8 md:py-8">
+            <main id="icerik" className="mx-auto w-full max-w-[1440px] px-4 py-6 md:px-8 md:py-8">
               {children}
             </main>
           </div>

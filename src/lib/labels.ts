@@ -26,14 +26,22 @@ export const PRIORITY_LABEL: Record<(typeof PRIORITIES)[number], string> = {
   urgent: "Acil",
 };
 
-export const ROLES = ["lead", "seo", "software", "performance", "account"] as const;
+export const ROLES = ["lead", "finance", "account", "seo", "software", "performance"] as const;
 export const ROLE_LABEL: Record<(typeof ROLES)[number], string> = {
   lead: "Yürütme",
+  finance: "Finans",
+  account: "Müşteri",
   seo: "SEO",
   software: "Yazılım",
   performance: "Performans",
-  account: "Müşteri",
 };
+
+export const BOARDS = [
+  { id: "b_ajans", label: "Ajans" },
+  { id: "b_seo", label: "SEO" },
+  { id: "b_software", label: "Yazılım" },
+  { id: "b_performance", label: "Performans" },
+] as const;
 
 export const COMPANY_STATUSES = ["active", "paused", "ended"] as const;
 export const COMPANY_STATUS_LABEL: Record<(typeof COMPANY_STATUSES)[number], string> = {

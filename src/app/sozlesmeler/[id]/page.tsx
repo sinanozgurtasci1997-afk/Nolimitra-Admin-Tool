@@ -2,12 +2,13 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { connection } from "next/server";
-import { Gate, PageFallback, PhasePill, ServicePill } from "@/components/bits";
+import { Gate, MoneyLock, PageFallback, PhasePill, ServicePill } from "@/components/bits";
 import { ContractEditor, RenewForm } from "@/components/forms";
 import { withDesk } from "@/lib/gate";
 import { formatDay, formatMoney } from "@/lib/format";
 import { dueLabel, istanbulToday } from "@/lib/dates";
 import { isId } from "@/lib/validators";
+import { resolveActor } from "@/lib/access";
 import { getContract, listBrands } from "@/lib/queries";
 
 export const instant = false;
@@ -26,14 +27,17 @@ async function ContractPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   if (!isId(id)) notFound();
   const today = istanbulToday();
-  const result = await withDesk(async () => {
+  const result = await withDesk(async (viewer) => {
+    const actor = await resolveActor(viewer);
+    if (!actor.money) return { locked: true as const };
     const found = await getContract(id, today);
-    if (!found) return null;
+    if (!found) return { locked: false as const, missing: true as const };
     const brands = (await listBrands()).filter((brand) => brand.companyId === found.contract.companyId);
-    return { ...found, brands };
+    return { locked: false as const, missing: false as const, ...found, brands };
   });
   if (!result.viewer) return <Gate />;
-  if (!result.data) notFound();
+  if (result.data.locked) return <MoneyLock />;
+  if (result.data.missing) notFound();
   const { contract, events, brands } = result.data;
   return (
     <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_300px]">

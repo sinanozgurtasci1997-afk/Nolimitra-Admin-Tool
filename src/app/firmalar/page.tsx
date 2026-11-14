@@ -7,6 +7,7 @@ import { withDesk } from "@/lib/gate";
 import { first, formatDay, formatMoney } from "@/lib/format";
 import { istanbulToday } from "@/lib/dates";
 import { COMPANY_STATUS_LABEL } from "@/lib/labels";
+import { resolveActor } from "@/lib/access";
 import { listCompanies } from "@/lib/queries";
 
 export const instant = false;
@@ -27,9 +28,12 @@ async function CompaniesPage({ searchParams }: { searchParams: Search }) {
   const params = await searchParams;
   const query = first(params.q).replace(/[%_\\]/g, "").slice(0, 60);
   const today = istanbulToday();
-  const result = await withDesk(async () => listCompanies(today, query));
+  const result = await withDesk(async (viewer) => ({
+    companies: await listCompanies(today, query),
+    money: (await resolveActor(viewer)).money,
+  }));
   if (!result.viewer) return <Gate />;
-  const companies = result.data;
+  const { companies, money } = result.data;
   return (
     <div className="grid gap-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -63,7 +67,7 @@ async function CompaniesPage({ searchParams }: { searchParams: Search }) {
                 </div>
                 <span className="text-xs text-muted-foreground">{COMPANY_STATUS_LABEL[company.status as keyof typeof COMPANY_STATUS_LABEL] ?? company.status}</span>
               </div>
-              <p className="mt-4 text-2xl font-semibold tabular-nums">{formatMoney(company.monthlyTry)}</p>
+              <p className="mt-4 text-2xl font-semibold tabular-nums">{money ? formatMoney(company.monthlyTry) : `${company.brandCount} marka`}</p>
               <p className="text-sm text-muted-foreground">
                 {company.brandCount} marka
                 {company.nextEnd ? ` · sonraki bitiş ${formatDay(company.nextEnd)}` : ""}

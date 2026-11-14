@@ -1,8 +1,9 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { connection } from "next/server";
-import { EmptyState, Gate, PageFallback, PhasePill, ServicePill } from "@/components/bits";
+import { EmptyState, Gate, MoneyLock, PageFallback, PhasePill, ServicePill } from "@/components/bits";
 import { ContractDialog } from "@/components/forms";
+import { resolveActor } from "@/lib/access";
 import { withDesk } from "@/lib/gate";
 import { first, formatDay, formatMoney, hrefWith } from "@/lib/format";
 import { istanbulToday } from "@/lib/dates";
@@ -27,7 +28,9 @@ async function ContractsPage({ searchParams }: { searchParams: Search }) {
   const params = await searchParams;
   const service = first(params.hizmet);
   const today = istanbulToday();
-  const result = await withDesk(async () => {
+  const result = await withDesk(async (viewer) => {
+    const actor = await resolveActor(viewer);
+    if (!actor.money) return null;
     const [contracts, companies, brands] = await Promise.all([
       listContracts(today, isOneOf(service, SERVICES) ? service : ""),
       listCompanies(today),
@@ -36,6 +39,7 @@ async function ContractsPage({ searchParams }: { searchParams: Search }) {
     return { contracts, companies, brands };
   });
   if (!result.viewer) return <Gate />;
+  if (!result.data) return <MoneyLock />;
   const { contracts, companies, brands } = result.data;
   const activeTry = contracts
     .filter((item) => item.status === "active" && item.currency === "TRY")

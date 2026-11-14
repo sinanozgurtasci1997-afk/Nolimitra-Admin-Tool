@@ -1,8 +1,9 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { connection } from "next/server";
-import { EmptyState, Gate, MonthSwitch, PageFallback, QuarterStrip, ServicePill, Stat } from "@/components/bits";
-import { SampleTools } from "@/components/forms";
+import { EmptyState, Gate, MoneyLock, MonthSwitch, PageFallback, QuarterStrip, ServicePill, Stat } from "@/components/bits";
+import { Binder, SampleTools } from "@/components/forms";
+import { resolveActor } from "@/lib/access";
 import { withDesk } from "@/lib/gate";
 import { formatDay, formatMoney, first } from "@/lib/format";
 import { dueLabel, isPeriod, istanbulToday } from "@/lib/dates";
@@ -13,9 +14,11 @@ import {
   listPeople,
   listRenewals,
   listRevenue,
+  listMentions,
   listTasks,
   outlookMonths,
   sampleCompanyCount,
+  syncDesk,
 } from "@/lib/queries";
 
 export const instant = false;
@@ -37,7 +40,9 @@ async function Dashboard({ searchParams }: { searchParams: Search }) {
   const requested = first(params.ay);
   const month = isPeriod(requested) ? requested : today.slice(0, 7);
   const result = await withDesk(async (viewer) => {
-    const [revenue, expenses, contracts, tasks, people, quarter, renewals, samples] = await Promise.all([
+    await syncDesk(today);
+    const actor = await resolveActor(viewer);
+    const [revenue, expenses, contracts, tasks, people, quarter, renewals, samples, mentions] = await Promise.all([
       listRevenue(month),
       listExpenses(month),
       listContracts(today),
@@ -46,12 +51,14 @@ async function Dashboard({ searchParams }: { searchParams: Search }) {
       outlookMonths(month, 3),
       listRenewals(today),
       sampleCompanyCount(),
+      listMentions(actor.personId ?? ""),
     ]);
-    return { revenue, expenses, contracts, tasks, people, quarter, renewals, samples, viewer };
+    return { revenue, expenses, contracts, tasks, people, quarter, renewals, samples, mentions, actor };
   });
   if (!result.viewer) return <Gate />;
-  const { revenue, expenses, contracts, tasks, people, quarter, renewals, samples } = result.data;
+  const { revenue, expenses, contracts, tasks, people, quarter, renewals, samples, mentions, actor } = result.data;
   const viewer = result.viewer;
+  const money = actor.money;
   const book = revenue.filter((row) => row.currency === "TRY");
   const expected = book.reduce((sum, row) => sum + row.expected, 0);
   const invoiced = book.reduce((sum, row) => sum + row.invoiced, 0);
@@ -78,7 +85,22 @@ async function Dashboard({ searchParams }: { searchParams: Search }) {
         </div>
         <MonthSwitch path="/" month={month} />
       </div>
-      <SampleTools count={samples} />
+      {money ? <SampleTools count={samples} /> : null}
+      {actor.personId ? null : <Binder people={people.map((person) => ({ id: person.id, name: person.name, role: person.role }))} />}
+      {mentions.length > 0 ? (
+        <section className="grid gap-2">
+          <h2 className="font-heading text-2xl">Sana yazılanlar</h2>
+          <ul className="divide-y rounded-2xl border bg-card">
+            {mentions.map((comment) => (
+              <li key={comment.id} className="px-4 py-3 text-sm">
+                <p>{comment.body}</p>
+                <p className="text-xs text-muted-foreground">{comment.author} · {comment.at}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+      {money ? <>
       <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Stat
           label={book.length ? "Defterde kesilecek" : "Sözleşmeye göre kesilecek"}
@@ -118,6 +140,7 @@ async function Dashboard({ searchParams }: { searchParams: Search }) {
         </div>
         <QuarterStrip months={quarter} />
       </section>
+      </> : <MoneyLock />}
       <section className="grid gap-3">
         <h2 className="font-heading text-2xl">Yenilenecek kayıtlar</h2>
         {renewals.length === 0 ? (

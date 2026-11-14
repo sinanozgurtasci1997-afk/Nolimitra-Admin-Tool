@@ -20,6 +20,7 @@ import { formatDay, formatMoney } from "@/lib/format";
 import { dueLabel, istanbulToday } from "@/lib/dates";
 import { CREDENTIAL_KIND_LABEL, PHASE_LABEL } from "@/lib/labels";
 import { isId } from "@/lib/validators";
+import { resolveActor } from "@/lib/access";
 import { getCompany, listPeople, outlookMonths } from "@/lib/queries";
 
 export const instant = false;
@@ -39,15 +40,16 @@ async function CompanyPage({ params }: { params: Promise<{ id: string }> }) {
   if (!isId(id)) notFound();
   const today = istanbulToday();
   const month = today.slice(0, 7);
-  const result = await withDesk(async () => {
+  const result = await withDesk(async (viewer) => {
+    const actor = await resolveActor(viewer);
     const company = await getCompany(id, today);
     if (!company) return null;
     const [people, quarter] = await Promise.all([listPeople(today), outlookMonths(month, 3, id)]);
-    return { ...company, people, quarter };
+    return { ...company, people, quarter, money: actor.money };
   });
   if (!result.viewer) return <Gate />;
   if (!result.data) notFound();
-  const { company, brands, contracts, credentials, tasks, campaigns, people, quarter } = result.data;
+  const { company, brands, contracts, credentials, tasks, campaigns, people, quarter, money } = result.data;
   const openTasks = tasks.filter((task) => task.column !== "done");
   const choices = [{ id: company.id, name: company.name }];
   const brandChoices = brands.map((brand) => ({ id: brand.id, name: brand.name, companyId: company.id }));
@@ -69,7 +71,7 @@ async function CompanyPage({ params }: { params: Promise<{ id: string }> }) {
           return (
             <Link key={service} href={`/hizmet/${service}`} className="rounded-2xl border bg-card p-4">
               <ServicePill service={service} />
-              <p className="mt-3 text-2xl font-semibold tabular-nums">{formatMoney(total)}</p>
+              <p className="mt-3 text-2xl font-semibold tabular-nums">{money ? formatMoney(total) : "—"}</p>
               <p className="text-sm text-muted-foreground">{rows.length} sözleşme</p>
             </Link>
           );
@@ -77,7 +79,7 @@ async function CompanyPage({ params }: { params: Promise<{ id: string }> }) {
       </section>
       <section className="grid gap-3">
         <h2 className="font-heading text-2xl">Üç ay</h2>
-        <QuarterStrip months={quarter} />
+        {money ? <QuarterStrip months={quarter} /> : <p className="text-sm text-muted-foreground">Tutarları yürütme ve finans görür.</p>}
       </section>
       <section className="grid gap-3">
         <div className="flex items-center justify-between">
@@ -118,7 +120,7 @@ async function CompanyPage({ params }: { params: Promise<{ id: string }> }) {
               </div>
               <div className="text-right">
                 <ServicePill service={item.service} />
-                <p className="mt-1 tabular-nums">{formatMoney(item.monthlyFee, item.currency)}</p>
+                <p className="mt-1 tabular-nums">{money ? formatMoney(item.monthlyFee, item.currency) : item.phase}</p>
                 <p className="text-xs text-muted-foreground">{PHASE_LABEL[item.phase]}</p>
               </div>
             </li>
@@ -172,7 +174,7 @@ async function CompanyPage({ params }: { params: Promise<{ id: string }> }) {
                 </details>
               </div>
               <div className="grid content-start gap-2">
-                <SecretReveal id={item.id} hasSecret={item.hasSecret} />
+                {money ? <SecretReveal id={item.id} hasSecret={item.hasSecret} /> : <span className="text-xs text-muted-foreground">Kasa kapalı</span>}
                 <DeleteCredential id={item.id} />
               </div>
             </li>

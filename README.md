@@ -8,7 +8,9 @@ Masaüstü program değildir. Tarayıcıdan açılan bir sunucu uygulamasıdır.
 
 - Firma kartı: markalar, sözleşmeler, WordPress, hosting, alan adı, GA4, Shopify ve reklam hesabı. Alan adı ve hosting için yenileme tarihi tutulur.
 - Sözleşme: ücret ve bitiş değişir, süre uzar, değişiklik izi kalır. Özet, düğmeye basmadan sonraki üç ayın kesilecek tutarını gösterir.
-- Görev panosu: sütunlar, kişi, hizmet ve firmaya göre. Kişi sayfası hem üzerindeki işi hem başkasına atadığını gösterir.
+- Panolar: Ajans, SEO, yazılım, performans ve firma. Kartta üye, kontrol listesi, yorum ve iş kaydı var.
+- Takvim fatura gününü, kart terminini, alan adı bitişini ve planı aynı ayda gösterir. Plan haftalık iş ve yanıt içindir.
+- Kullanıcı, oturumun bağlandığı kişidir. Parayı ve kasayı yürütme ile finans görür. Ay ve tekrarlayan kartlar kendiliğinden açılır.
 - Aylık defter: sözleşmeden üretilecek gelir, tahsil ve ajans gideri. Müşteri adına geçen reklam bakiyesi işletme giderinden ayrıdır.
 - Bağlantılar: Shopify Partner, GA4 ve Meta anahtarı yokken örnek kayıtlar görünür. Anahtar bağlanınca veriler aynı kampanya kartına yazılır. Claude ve Grok yalnızca taslak üretir; reklam hesabına bir şey göndermez.
 

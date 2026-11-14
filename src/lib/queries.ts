@@ -457,18 +457,21 @@ export async function listExpenses(period: string): Promise<ExpenseRow[]> {
 }
 
 export async function listTasks(
-  filter: { service?: string; assigneeId?: string; companyId?: string; reporterId?: string },
+  filter: { service?: string; assigneeId?: string; companyId?: string; reporterId?: string; boardId?: string },
   today: string,
 ): Promise<TaskRow[]> {
   const rows = await sql<Row>(
     `${taskSelect}
      where ($1 = '' or t.service = $1)
-       and ($2 = '' or t.assignee_id = $2)
+       and ($2 = '' or t.assignee_id = $2 or exists (
+         select 1 from task_members m where m.task_id = t.id and m.person_id = $2
+       ))
        and ($3 = '' or t.company_id = $3)
        and ($4 = '' or t.reporter_id = $4)
+       and ($5 = '' or t.board_id = $5)
      order by t.sort_order, t.due_date is null, t.due_date, t.title
      limit 500`,
-    [filter.service ?? "", filter.assigneeId ?? "", filter.companyId ?? "", filter.reporterId ?? ""],
+    [filter.service ?? "", filter.assigneeId ?? "", filter.companyId ?? "", filter.reporterId ?? "", filter.boardId ?? ""],
   );
   return rows.map((row) => mapTask(row, today));
 }
@@ -712,4 +715,212 @@ export async function revealCredential(id: string): Promise<string | null> {
 
 export function newId(): string {
   return randomUUID();
+}
+
+export async function syncDesk(today: string) {
+  const month = today.slice(0, 7);
+  for (let index = 0; index < 3; index += 1) {
+    await ensureMonth(shiftMonth(month, index));
+  }
+  const rules = await sql<Row>("select * from recurring_rules");
+  for (const rule of rules) {
+    const ruleId = str(rule, "id");
+    const existing = await sql("select rule_id from recurring_runs where rule_id = $1 and period = $2", [ruleId, month]);
+    if (existing.length) continue;
+    const day = String(num(rule, "day_of_month") || 1).padStart(2, "0");
+    const taskId = newId();
+    const assignee = str(rule, "assignee_id");
+    await sql(
+      `insert into tasks (
+        id, title, description, company_id, service, board_id, column_key, priority, assignee_id, due_date, is_sample
+      ) values ($1,$2,'', $3, $4, $5, 'todo', 'normal', $6, $7, $8)`,
+      [
+        taskId,
+        str(rule, "title"),
+        str(rule, "company_id") || null,
+        str(rule, "service") || null,
+        str(rule, "board_id") || null,
+        assignee || null,
+        `${month}-${day}`,
+        bool(rule, "is_sample"),
+      ],
+    );
+    if (assignee) {
+      await sql(
+        "insert into task_members (task_id, person_id) values ($1, $2) on conflict do nothing",
+        [taskId, assignee],
+      );
+    }
+    await sql("insert into recurring_runs (rule_id, period, task_id) values ($1, $2, $3)", [ruleId, month, taskId]);
+  }
+}
+
+export type CheckItem = { id: string; taskId: string; body: string; done: boolean };
+export type CardComment = {
+  id: string;
+  taskId: string;
+  authorId: string;
+  author: string;
+  mentionedId: string;
+  mentioned: string;
+  body: string;
+  at: string;
+};
+export type CardMember = { taskId: string; personId: string; name: string };
+
+export async function listChecks(): Promise<CheckItem[]> {
+  const rows = await sql<Row>("select * from checklist_items order by sort_order, body limit 800");
+  return rows.map((row) => ({
+    id: str(row, "id"),
+    taskId: str(row, "task_id"),
+    body: str(row, "body"),
+    done: bool(row, "done"),
+  }));
+}
+
+export async function listComments(): Promise<CardComment[]> {
+  const rows = await sql<Row>(
+    `select c.*, coalesce(a.name, '') as author_name, coalesce(m.name, '') as mentioned_name
+     from task_comments c
+     left join people a on a.id = c.author_id
+     left join people m on m.id = c.mentioned_id
+     order by c.created_at
+     limit 800`,
+  );
+  return rows.map((row) => ({
+    id: str(row, "id"),
+    taskId: str(row, "task_id"),
+    authorId: str(row, "author_id"),
+    author: str(row, "author_name"),
+    mentionedId: str(row, "mentioned_id"),
+    mentioned: str(row, "mentioned_name"),
+    body: str(row, "body"),
+    at: istanbulStamp(row.created_at),
+  }));
+}
+
+export async function listMembers(): Promise<CardMember[]> {
+  const rows = await sql<Row>(
+    `select tm.task_id, tm.person_id, p.name
+     from task_members tm
+     join people p on p.id = tm.person_id
+     limit 800`,
+  );
+  return rows.map((row) => ({
+    taskId: str(row, "task_id"),
+    personId: str(row, "person_id"),
+    name: str(row, "name"),
+  }));
+}
+
+export async function listMentions(personId: string): Promise<CardComment[]> {
+  if (!personId) return [];
+  const rows = await listComments();
+  return rows.filter((comment) => comment.mentionedId === personId).slice(-8).reverse();
+}
+
+export type PlanItem = {
+  id: string;
+  weekStart: string;
+  day: string;
+  title: string;
+  body: string;
+  ownerId: string;
+  owner: string;
+  assigneeId: string;
+  assignee: string;
+};
+
+export type PlanNote = { id: string; itemId: string; author: string; body: string; at: string };
+
+export async function listPlan(week: string): Promise<{ items: PlanItem[]; notes: PlanNote[] }> {
+  const items = await sql<Row>(
+    `select p.*, coalesce(o.name, '') as owner_name, coalesce(a.name, '') as assignee_name
+     from plan_items p
+     left join people o on o.id = p.owner_id
+     left join people a on a.id = p.assignee_id
+     where p.week_start = $1
+     order by p.day is null, p.day, p.title`,
+    [week],
+  );
+  const notes = await sql<Row>(
+    `select n.*, coalesce(a.name, '') as author_name
+     from plan_comments n
+     join plan_items p on p.id = n.plan_item_id
+     left join people a on a.id = n.author_id
+     where p.week_start = $1
+     order by n.created_at`,
+    [week],
+  );
+  return {
+    items: items.map((row) => ({
+      id: str(row, "id"),
+      weekStart: str(row, "week_start"),
+      day: str(row, "day"),
+      title: str(row, "title"),
+      body: str(row, "body"),
+      ownerId: str(row, "owner_id"),
+      owner: str(row, "owner_name"),
+      assigneeId: str(row, "assignee_id"),
+      assignee: str(row, "assignee_name"),
+    })),
+    notes: notes.map((row) => ({
+      id: str(row, "id"),
+      itemId: str(row, "plan_item_id"),
+      author: str(row, "author_name"),
+      body: str(row, "body"),
+      at: istanbulStamp(row.created_at),
+    })),
+  };
+}
+
+export type CalendarMark = {
+  day: string;
+  kind: "task" | "bill" | "renewal" | "plan";
+  title: string;
+  href: string;
+};
+
+export async function calendarMarks(period: string, today: string): Promise<CalendarMark[]> {
+  const { start, end } = monthBounds(period);
+  const marks: CalendarMark[] = [];
+  const tasks = await sql<Row>(
+    "select id, title, due_date from tasks where due_date >= $1 and due_date <= $2 order by due_date limit 200",
+    [start, end],
+  );
+  for (const row of tasks) {
+    marks.push({ day: str(row, "due_date"), kind: "task", title: str(row, "title"), href: `/gorevler?kart=${str(row, "id")}` });
+  }
+  const renewals = await sql<Row>(
+    "select id, label, renews_on, company_id from credentials where coalesce(renews_on, '') >= $1 and renews_on <= $2",
+    [start, end],
+  );
+  for (const row of renewals) {
+    marks.push({
+      day: str(row, "renews_on"),
+      kind: "renewal",
+      title: str(row, "label"),
+      href: `/firmalar/${str(row, "company_id")}`,
+    });
+  }
+  const contracts = await listContracts(today);
+  for (const contract of contracts) {
+    if (contract.status !== "active") continue;
+    if (contract.endDate < start || contract.startDate > end) continue;
+    const day = `${period}-${String(contract.billingDay).padStart(2, "0")}`;
+    marks.push({
+      day,
+      kind: "bill",
+      title: `${contract.companyName} fatura`,
+      href: `/sozlesmeler/${contract.id}`,
+    });
+  }
+  const plans = await sql<Row>(
+    "select id, title, day from plan_items where day >= $1 and day <= $2",
+    [start, end],
+  );
+  for (const row of plans) {
+    marks.push({ day: str(row, "day"), kind: "plan", title: str(row, "title"), href: "/plan" });
+  }
+  return marks.filter((mark) => mark.day >= start && mark.day <= end);
 }

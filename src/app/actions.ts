@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import type { ActionState } from "@/lib/action-state";
+import { bindActor, resolveActor } from "@/lib/access";
 import { actorName, withDesk, type Viewer } from "@/lib/gate";
 import { sql } from "@/lib/db";
 import { draftWithModel, fetchGa4Summary, fetchMetaCampaigns, fetchShopifyApps } from "@/lib/connectors";
@@ -97,6 +98,11 @@ export async function saveCompany(_prev: ActionState, form: FormData): Promise<A
          values ($1, $2, $3, $4, $5, $6, $7, $8, $9, false)`,
         [id, name, fields[0], fields[1], status, fields[2], fields[3], fields[4], fields[5]],
       );
+      await sql(
+        `insert into boards (id, name, kind, company_id, is_sample) values ($1, $2, 'company', $3, false)
+         on conflict (id) do nothing`,
+        [`b_${id}`, name, id],
+      );
     }
     return saved(idRaw ? undefined : `/firmalar/${id}`);
   });
@@ -142,6 +148,8 @@ export async function deleteBrand(_prev: ActionState, form: FormData): Promise<A
 
 export async function saveContract(_prev: ActionState, form: FormData): Promise<ActionState> {
   return run(async (viewer) => {
+    const denied = await requireMoney(viewer);
+    if (denied) return denied;
     const companyId = readIdField(form, "company_id", true);
     if (fail(companyId)) return { error: companyId.error, done: false };
     const brandId = readIdField(form, "brand_id", false);
@@ -218,6 +226,8 @@ export async function saveContract(_prev: ActionState, form: FormData): Promise<
 
 export async function renewContract(_prev: ActionState, form: FormData): Promise<ActionState> {
   return run(async (viewer) => {
+    const denied = await requireMoney(viewer);
+    if (denied) return denied;
     const id = readIdField(form, "id", true);
     if (fail(id)) return { error: id.error, done: false };
     const months = Number(String(form.get("months") ?? ""));
@@ -386,7 +396,9 @@ export async function deleteTask(_prev: ActionState, form: FormData): Promise<Ac
 }
 
 export async function saveExpense(_prev: ActionState, form: FormData): Promise<ActionState> {
-  return run(async () => {
+  return run(async (viewer) => {
+    const denied = await requireMoney(viewer);
+    if (denied) return denied;
     const period = readPeriod(form);
     if (fail(period)) return { error: period.error, done: false };
     const category = readChoice(form, "category", EXPENSE_CATEGORIES, "Kalem");
@@ -410,7 +422,9 @@ export async function saveExpense(_prev: ActionState, form: FormData): Promise<A
 }
 
 export async function deleteExpense(_prev: ActionState, form: FormData): Promise<ActionState> {
-  return run(async () => {
+  return run(async (viewer) => {
+    const denied = await requireMoney(viewer);
+    if (denied) return denied;
     const id = readIdField(form, "id", true);
     if (fail(id)) return { error: id.error, done: false };
     await sql("delete from expenses where id = $1", [id]);
@@ -419,7 +433,9 @@ export async function deleteExpense(_prev: ActionState, form: FormData): Promise
 }
 
 export async function saveRevenue(_prev: ActionState, form: FormData): Promise<ActionState> {
-  return run(async () => {
+  return run(async (viewer) => {
+    const denied = await requireMoney(viewer);
+    if (denied) return denied;
     const id = readIdField(form, "id", true);
     if (fail(id)) return { error: id.error, done: false };
     const expected = readMoney(form, "expected_amount", "Kesilecek");
@@ -444,7 +460,9 @@ export async function saveRevenue(_prev: ActionState, form: FormData): Promise<A
 }
 
 export async function openMonth(_prev: ActionState, form: FormData): Promise<ActionState> {
-  return run(async () => {
+  return run(async (viewer) => {
+    const denied = await requireMoney(viewer);
+    if (denied) return denied;
     const period = readPeriod(form);
     if (fail(period)) return { error: period.error, done: false };
     await ensureMonth(period);
@@ -504,7 +522,9 @@ export async function deleteCredential(_prev: ActionState, form: FormData): Prom
 }
 
 export async function revealSecret(id: string): Promise<ActionState> {
-  return run(async () => {
+  return run(async (viewer) => {
+    const actor = await resolveActor(viewer);
+    if (!actor.money) return { error: "Kasayı yürütme ve finans açar.", done: false };
     if (!isId(id)) return { error: "Kayıt bulunamadı.", done: false };
     const secret = await revealCredential(id);
     if (secret === null) return { error: "Kayıt bulunamadı.", done: false };
@@ -740,4 +760,181 @@ export async function loadSample(): Promise<ActionState> {
     await insertSample();
     return saved();
   });
+}
+
+async function requireMoney(viewer: Viewer): Promise<ActionState | null> {
+  const actor = await resolveActor(viewer);
+  if (!actor.money) return { error: "Bu kayıt yürütme ve finansa açık.", done: false };
+  return null;
+}
+
+export async function bindPerson(_prev: ActionState, form: FormData): Promise<ActionState> {
+  return run(async (viewer) => {
+    const personId = readIdField(form, "person_id", true);
+    if (fail(personId)) return { error: personId.error, done: false };
+    const ok = await bindActor(viewer, personId);
+    if (!ok) return { error: "Kişi bulunamadı.", done: false };
+    return saved();
+  });
+}
+
+export async function quickAddTask(form: FormData): Promise<void> {
+  await run(async (viewer) => {
+    const actor = await resolveActor(viewer);
+    const title = readRequired(form, "title", 180, "Kart");
+    if (fail(title)) return { error: title.error, done: false };
+    const column = readChoice(form, "column_key", COLUMNS, "Sütun");
+    if (fail(column) || !column) return { error: "Sütun geçersiz.", done: false };
+    const service = readService(form, false);
+    if (fail(service)) return { error: service.error, done: false };
+    const companyId = readIdField(form, "company_id", false);
+    if (fail(companyId)) return { error: companyId.error, done: false };
+    const boardId = readIdField(form, "board_id", false);
+    if (fail(boardId)) return { error: boardId.error, done: false };
+    const id = newId();
+    await sql(
+      `insert into tasks (id, title, company_id, service, board_id, column_key, assignee_id, reporter_id, sort_order, is_sample)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,(select coalesce(max(sort_order),0)+1 from tasks where column_key = $6), false)`,
+      [id, title, companyId || null, service || null, boardId || null, column, actor.personId, actor.personId],
+    );
+    if (actor.personId) {
+      await sql("insert into task_members (task_id, person_id) values ($1,$2) on conflict do nothing", [id, actor.personId]);
+    }
+    return saved();
+  });
+}
+
+export async function addComment(_prev: ActionState, form: FormData): Promise<ActionState> {
+  return run(async (viewer) => {
+    const actor = await resolveActor(viewer);
+    const taskId = readIdField(form, "task_id", true);
+    if (fail(taskId)) return { error: taskId.error, done: false };
+    const body = readNotes(form, "body");
+    if (body.length < 1) return { error: "Yorum boş.", done: false };
+    const mentioned = readIdField(form, "mentioned_id", false);
+    if (fail(mentioned)) return { error: mentioned.error, done: false };
+    await sql(
+      "insert into task_comments (id, task_id, author_id, mentioned_id, body) values ($1,$2,$3,$4,$5)",
+      [newId(), taskId, actor.personId, mentioned || null, body],
+    );
+    return saved();
+  });
+}
+
+export async function addCheck(_prev: ActionState, form: FormData): Promise<ActionState> {
+  return run(async () => {
+    const taskId = readIdField(form, "task_id", true);
+    if (fail(taskId)) return { error: taskId.error, done: false };
+    const body = readRequired(form, "body", 180, "Madde");
+    if (fail(body)) return { error: body.error, done: false };
+    await sql(
+      "insert into checklist_items (id, task_id, body, sort_order) values ($1,$2,$3,(select coalesce(max(sort_order),0)+1 from checklist_items where task_id = $2))",
+      [newId(), taskId, body],
+    );
+    return saved();
+  });
+}
+
+export async function toggleCheck(form: FormData): Promise<void> {
+  await run(async () => {
+    const id = readIdField(form, "id", true);
+    if (fail(id)) return { error: id.error, done: false };
+    await sql("update checklist_items set done = not done where id = $1", [id]);
+    saved();
+    return { error: "", done: true };
+  });
+}
+
+export async function addMember(_prev: ActionState, form: FormData): Promise<ActionState> {
+  return run(async () => {
+    const taskId = readIdField(form, "task_id", true);
+    const personId = readIdField(form, "person_id", true);
+    if (fail(taskId)) return { error: taskId.error, done: false };
+    if (fail(personId)) return { error: personId.error, done: false };
+    await sql("insert into task_members (task_id, person_id) values ($1,$2) on conflict do nothing", [taskId, personId]);
+    await sql("update tasks set assignee_id = coalesce(assignee_id, $2) where id = $1", [taskId, personId]);
+    return saved();
+  });
+}
+
+export async function saveWorkRecord(_prev: ActionState, form: FormData): Promise<ActionState> {
+  return run(async () => {
+    const taskId = readIdField(form, "task_id", true);
+    if (fail(taskId)) return { error: taskId.error, done: false };
+    const tasks = await sql<{ company_id: string | null; service: string | null; campaign_id: string | null }>(
+      "select company_id, service, campaign_id from tasks where id = $1",
+      [taskId],
+    );
+    if (!tasks[0]) return { error: "Kart bulunamadı.", done: false };
+    const companyId = tasks[0].company_id;
+    if (!companyId) return { error: "İş kaydı için kartta firma seçili olmalı.", done: false };
+    const service = readService(form, true);
+    if (fail(service) || !service) return { error: "Hizmet hattı geçersiz.", done: false };
+    const platform = readChoice(form, "platform", PLATFORMS, "Platform");
+    if (fail(platform) || !platform) return { error: "Platform geçersiz.", done: false };
+    const name = readRequired(form, "name", 160, "İş kaydı");
+    if (fail(name)) return { error: name.error, done: false };
+    const period = readPeriod(form);
+    if (fail(period)) return { error: period.error, done: false };
+    const budget = readMoney(form, "budget", "Bütçe");
+    const spend = readMoney(form, "spend", "Harcama");
+    if (fail(budget) || fail(spend)) return { error: "Tutar geçersiz.", done: false };
+    const resultLabel = readOptional(form, "result_label", 40);
+    const resultValue = readOptional(form, "result_value", 40);
+    if (tasks[0].campaign_id) {
+      await sql(
+        `update campaigns set service=$2, platform=$3, name=$4, period=$5, budget=$6, spend=$7, result_label=$8, result_value=$9
+         where id=$1`,
+        [tasks[0].campaign_id, service, platform, name, period, budget, spend, resultLabel, resultValue],
+      );
+      return saved();
+    }
+    const id = newId();
+    await sql(
+      `insert into campaigns (id, company_id, service, platform, name, status, period, budget, spend, result_label, result_value, source, is_sample)
+       values ($1,$2,$3,$4,$5,'active',$6,$7,$8,$9,$10,'manual', false)`,
+      [id, companyId, service, platform, name, period, budget, spend, resultLabel, resultValue],
+    );
+    await sql("update tasks set campaign_id = $2 where id = $1", [taskId, id]);
+    return saved();
+  });
+}
+
+export async function savePlanItem(_prev: ActionState, form: FormData): Promise<ActionState> {
+  return run(async (viewer) => {
+    const actor = await resolveActor(viewer);
+    const title = readRequired(form, "title", 160, "Plan");
+    if (fail(title)) return { error: title.error, done: false };
+    const week = readDay(form, "week_start", "Hafta", true);
+    if (fail(week)) return { error: week.error, done: false };
+    const day = readDay(form, "day", "Gün", false);
+    if (fail(day)) return { error: day.error, done: false };
+    const assignee = readIdField(form, "assignee_id", false);
+    if (fail(assignee)) return { error: assignee.error, done: false };
+    await sql(
+      `insert into plan_items (id, week_start, day, title, body, owner_id, assignee_id)
+       values ($1,$2,$3,$4,$5,$6,$7)`,
+      [newId(), week, day || null, title, readNotes(form, "body"), actor.personId, assignee || null],
+    );
+    return saved();
+  });
+}
+
+export async function addPlanComment(_prev: ActionState, form: FormData): Promise<ActionState> {
+  return run(async (viewer) => {
+    const actor = await resolveActor(viewer);
+    const itemId = readIdField(form, "plan_item_id", true);
+    if (fail(itemId)) return { error: itemId.error, done: false };
+    const body = readNotes(form, "body");
+    if (!body) return { error: "Not boş.", done: false };
+    await sql(
+      "insert into plan_comments (id, plan_item_id, author_id, body) values ($1,$2,$3,$4)",
+      [newId(), itemId, actor.personId, body],
+    );
+    return saved();
+  });
+}
+
+export async function guardMoney(viewer: Viewer): Promise<ActionState | null> {
+  return requireMoney(viewer);
 }

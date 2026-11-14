@@ -8,6 +8,7 @@ import { withDesk } from "@/lib/gate";
 import { first, formatDay, formatMoney } from "@/lib/format";
 import { dueLabel, isPeriod, istanbulToday } from "@/lib/dates";
 import { isOneOf, SERVICE_LABEL, SERVICES, type Service } from "@/lib/labels";
+import { resolveActor } from "@/lib/access";
 import { listBrands, listCampaigns, listCompanies, listContracts, listPeople, listRevenue, listTasks } from "@/lib/queries";
 
 export const instant = false;
@@ -43,7 +44,8 @@ async function LinePage({
   const today = istanbulToday();
   const requested = first(query.ay);
   const month = isPeriod(requested) ? requested : today.slice(0, 7);
-  const result = await withDesk(async () => {
+  const result = await withDesk(async (viewer) => {
+    const actor = await resolveActor(viewer);
     const [contracts, tasks, campaigns, revenue, companies, brands, people] = await Promise.all([
       listContracts(today, service),
       listTasks({ service }, today),
@@ -53,10 +55,11 @@ async function LinePage({
       listBrands(),
       listPeople(today),
     ]);
-    return { contracts, tasks, campaigns, revenue, companies, brands, people };
+    return { contracts, tasks, campaigns, revenue, companies, brands, people, money: actor.money };
   });
   if (!result.viewer) return <Gate />;
   const data = result.data;
+  const money = data.money;
   const active = data.contracts.filter((item) => item.status === "active" && item.currency === "TRY");
   const monthly = active.reduce((sum, item) => sum + item.monthlyFee, 0);
   const collected = data.revenue
@@ -74,8 +77,8 @@ async function LinePage({
         <MonthSwitch path={`/hizmet/${service}`} month={month} />
       </div>
       <section className="grid gap-3 sm:grid-cols-3">
-        <Stat label="Aylık sözleşme" value={formatMoney(monthly)} hint={`${active.length} yürürlükte`} />
-        <Stat label="Bu ay tahsil" value={formatMoney(collected)} />
+        <Stat label="Aylık sözleşme" value={money ? formatMoney(monthly) : "—"} hint={`${active.length} yürürlükte`} />
+        <Stat label="Bu ay tahsil" value={money ? formatMoney(collected) : "—"} />
         <Stat label="Açık görev" value={String(open.length)} />
       </section>
       <div className="flex flex-wrap gap-2">
@@ -102,7 +105,7 @@ async function LinePage({
                 {item.companyName}
               </Link>
               <span className="text-sm tabular-nums">
-                {formatMoney(item.monthlyFee, item.currency)} · {formatDay(item.endDate)}
+                {money ? `${formatMoney(item.monthlyFee, item.currency)} · ` : ""}{formatDay(item.endDate)}
               </span>
             </li>
           ))}

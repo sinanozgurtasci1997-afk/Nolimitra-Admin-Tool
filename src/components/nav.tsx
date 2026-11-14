@@ -1,12 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { cn } from "@/lib/utils";
 
 const main = [
   { href: "/", label: "Özet" },
-  { href: "/gorevler", label: "Görevler" },
+  { href: "/gorevler?pano=ajans", label: "Panolar" },
+  { href: "/takvim", label: "Takvim" },
+  { href: "/plan", label: "Plan" },
   { href: "/firmalar", label: "Firmalar" },
   { href: "/sozlesmeler", label: "Sözleşmeler" },
   { href: "/aylik", label: "Aylık" },
@@ -15,18 +17,24 @@ const main = [
 ];
 
 const lines = [
-  { href: "/hizmet/seo", label: "SEO" },
-  { href: "/hizmet/software", label: "Yazılım" },
-  { href: "/hizmet/performance", label: "Performans" },
+  { href: "/gorevler?pano=seo", label: "SEO" },
+  { href: "/gorevler?pano=software", label: "Yazılım" },
+  { href: "/gorevler?pano=performance", label: "Performans" },
 ];
 
-function active(path: string, href: string) {
-  if (href === "/") return path === "/";
-  return path === href || path.startsWith(`${href}/`);
+function active(path: string, href: string, pano: string) {
+  const [target, query] = href.split("?");
+  if (query?.startsWith("pano=")) {
+    return path.startsWith("/gorevler") && query.slice(5) === pano;
+  }
+  if (target === "/") return path === "/";
+  if (target === "/gorevler") return path === "/gorevler";
+  return path === target || path.startsWith(`${target}/`);
 }
 
 export function SideNav() {
   const path = usePathname();
+  const pano = useSearchParams().get("pano") ?? "ajans";
   return (
     <aside className="bg-pine text-paper md:min-h-screen">
       <div className="flex items-baseline justify-between gap-3 px-4 py-4 md:px-5">
@@ -42,7 +50,7 @@ export function SideNav() {
             href={item.href}
             className={cn(
               "shrink-0 rounded-lg px-3 py-2 text-sm",
-              active(path, item.href) ? "bg-white/15 text-white" : "text-paper/75 hover:bg-white/10 hover:text-paper",
+              active(path, item.href, pano) ? "bg-white/15 text-white" : "text-paper/75 hover:bg-white/10 hover:text-paper",
             )}
           >
             {item.label}
@@ -55,7 +63,7 @@ export function SideNav() {
             href={item.href}
             className={cn(
               "shrink-0 rounded-lg px-3 py-2 text-sm",
-              active(path, item.href) ? "bg-white/15 text-white" : "text-paper/75 hover:bg-white/10 hover:text-paper",
+              active(path, item.href, pano) ? "bg-white/15 text-white" : "text-paper/75 hover:bg-white/10 hover:text-paper",
             )}
           >
             {item.label}

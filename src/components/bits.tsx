@@ -18,6 +18,17 @@ export function PageFallback({ title }: { title: string }) {
   );
 }
 
+export function MoneyLock() {
+  return (
+    <section className="rounded-3xl border bg-card px-6 py-8">
+      <h1 className="font-heading text-3xl tracking-tight">Para masası kapalı</h1>
+      <p className="mt-2 max-w-lg text-sm leading-6 text-muted-foreground">
+        Tahsilat, gider ve kasayı yürütme ile finans görür. Özetten oturumunuzu o role bağlayın.
+      </p>
+    </section>
+  );
+}
+
 export function Gate() {
   return (
     <section className="mx-auto max-w-lg rounded-3xl border bg-card px-6 py-10">

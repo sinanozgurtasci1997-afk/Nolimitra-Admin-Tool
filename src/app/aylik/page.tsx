@@ -1,12 +1,13 @@
 import { Suspense } from "react";
 import { connection } from "next/server";
-import { EmptyState, Gate, MonthSwitch, PageFallback, ServicePill, Stat } from "@/components/bits";
-import { DeleteExpense, ExpenseDialog, OpenMonthButton, RevenueForm } from "@/components/forms";
+import { EmptyState, Gate, MoneyLock, MonthSwitch, PageFallback, ServicePill, Stat } from "@/components/bits";
+import { DeleteExpense, ExpenseDialog, RevenueForm } from "@/components/forms";
+import { resolveActor } from "@/lib/access";
 import { withDesk } from "@/lib/gate";
 import { first, formatMoney } from "@/lib/format";
 import { isPeriod, istanbulToday } from "@/lib/dates";
 import { EXPENSE_CATEGORY_LABEL, EXPENSE_STATUS_LABEL, REVENUE_STATUS_LABEL } from "@/lib/labels";
-import { listCompanies, listExpenses, listRevenue } from "@/lib/queries";
+import { listCompanies, listExpenses, listRevenue, syncDesk } from "@/lib/queries";
 
 export const instant = false;
 export const metadata = { title: "Aylık" };
@@ -27,15 +28,19 @@ async function MonthPage({ searchParams }: { searchParams: Search }) {
   const today = istanbulToday();
   const requested = first(params.ay);
   const month = isPeriod(requested) ? requested : today.slice(0, 7);
-  const result = await withDesk(async () => {
+  const result = await withDesk(async (viewer) => {
+    await syncDesk(today);
+    const actor = await resolveActor(viewer);
+    if (!actor.money) return { locked: true as const };
     const [revenue, expenses, companies] = await Promise.all([
       listRevenue(month),
       listExpenses(month),
       listCompanies(today),
     ]);
-    return { revenue, expenses, companies };
+    return { locked: false as const, revenue, expenses, companies };
   });
   if (!result.viewer) return <Gate />;
+  if (result.data.locked) return <MoneyLock />;
   const { revenue, expenses, companies } = result.data;
   const expected = revenue.filter((row) => row.currency === "TRY").reduce((sum, row) => sum + row.expected, 0);
   const collected = revenue.filter((row) => row.currency === "TRY").reduce((sum, row) => sum + row.collected, 0);
@@ -56,7 +61,6 @@ async function MonthPage({ searchParams }: { searchParams: Search }) {
         <Stat label="Tahsil" value={formatMoney(collected)} />
         <Stat label="İşletme gideri" value={formatMoney(ops)} hint="Reklam aktarımı hariç" />
       </section>
-      <OpenMonthButton period={month} />
       <section className="grid gap-4">
         <h2 className="font-heading text-2xl">Gelir</h2>
         {revenue.length === 0 ? <EmptyState title="Bu ayın defteri boş" body="Yukarıdan sözleşmelerden satır üretin." /> : null}

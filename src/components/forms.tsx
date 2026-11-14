@@ -47,7 +47,7 @@ import {
   SERVICE_LABEL,
 } from "@/lib/labels";
 import { cn } from "@/lib/utils";
-import { clearSample, deleteBrand, deleteCredential, deleteExpense, deleteTask, loadSample, openMonth, renewContract, revealSecret, saveBrand, saveCampaign, saveCompany, saveContract, saveCredential, saveExpense, savePerson, saveRevenue, saveTask, createJob, createPerson, syncGa4, syncMeta, syncShopify } from "@/app/actions";
+import { bindPerson, clearSample, deleteBrand, deleteCredential, deleteExpense, deleteTask, loadSample, openMonth, renewContract, revealSecret, saveBrand, saveCampaign, saveCompany, saveContract, saveCredential, saveExpense, savePerson, saveRevenue, saveTask, createJob, createPerson, syncGa4, syncMeta, syncShopify } from "@/app/actions";
 
 export type Choice = { id: string; name: string; companyId?: string };
 
@@ -134,6 +134,25 @@ function FormDialog({
         ) : null}
       </DialogContent>
     </Dialog>
+  );
+}
+
+export function Binder({ people }: { people: { id: string; name: string; role: string }[] }) {
+  return (
+    <div className="rounded-2xl border border-copper/40 bg-card px-4 py-4">
+      <p className="text-sm leading-6">Bu oturum bir kişiye bağlı değil. Bağlayınca panonuz, planınız ve yetkiniz o kişi olur.</p>
+      <div className="mt-3 max-w-sm">
+        <BoundForm action={bindPerson} submitLabel="Oturumu bağla">
+          <Select name="person_id" defaultValue={people[0]?.id ?? ""}>
+            {people.map((person) => (
+              <option key={person.id} value={person.id}>
+                {person.name} · {ROLE_LABEL[person.role as keyof typeof ROLE_LABEL] ?? person.role}
+              </option>
+            ))}
+          </Select>
+        </BoundForm>
+      </div>
+    </div>
   );
 }
 

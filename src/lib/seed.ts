@@ -15,6 +15,12 @@ const TABLES = new Set([
   "credentials",
   "agent_jobs",
   "shopify_stores",
+  "boards",
+  "checklist_items",
+  "task_comments",
+  "plan_items",
+  "plan_comments",
+  "recurring_rules",
 ]);
 
 type Value = string | number | boolean | null;
@@ -67,6 +73,16 @@ export async function insertSample() {
     await put("people", { id, name, email, role, title, active: true, is_sample: true });
   }
 
+  const boards = [
+    ["b_ajans", "Ajans", "agency", null],
+    ["b_seo", "SEO", "service", "seo"],
+    ["b_software", "Yazılım", "service", "software"],
+    ["b_performance", "Performans", "service", "performance"],
+  ] as const;
+  for (const [id, name, kind, service] of boards) {
+    await put("boards", { id, name, kind, service, company_id: null, is_sample: true });
+  }
+
   const companies = [
     ["c_kuzey", "Kuzey Fırın", "Kuzey Unlu Mamuller A.Ş.", "Fırın ve kahve", "Ayşe Kuzey", "merhaba@kuzey-ekmek.example", "Ekmek SEO, kahve performans. İki marka ayrı takip edilir."],
     ["c_lumen", "Lumen Optik", "Lumen Optik Ltd. Şti.", "Gözlük", "Mert Lumen", "studio@lumen-optik.example", "Shopify mağaza ve SEO aynı markada. SEO sözleşmesi bu ay bitiyor."],
@@ -86,6 +102,14 @@ export async function insertSample() {
       email,
       phone: "",
       notes,
+      is_sample: true,
+    });
+    await put("boards", {
+      id: `b_${id}`,
+      name,
+      kind: "company",
+      service: null,
+      company_id: id,
       is_sample: true,
     });
   }
@@ -278,6 +302,7 @@ export async function insertSample() {
       due_date: due,
       contract_id: contractId,
       campaign_id: campaignId,
+      board_id: service === "seo" ? "b_seo" : service === "software" ? "b_software" : service === "performance" ? "b_performance" : "b_ajans",
       sort_order: sort,
       is_sample: true,
     });
@@ -295,6 +320,62 @@ export async function insertSample() {
     actor_name: "Selin Karaca",
     body: "Kampanyaya bağlandı: Nora Kasım lansman.",
   });
+
+  await put("checklist_items", { id: "chk_1", task_id: "t_lumen_yenile", body: "Kapsamı yaz", done: true, sort_order: 1 });
+  await put("checklist_items", { id: "chk_2", task_id: "t_lumen_yenile", body: "Ücreti Deniz ile netleştir", done: false, sort_order: 2 });
+  await sql(
+    "insert into task_members (task_id, person_id) values ($1, $2) on conflict do nothing",
+    ["t_lumen_yenile", "p_selin"],
+  );
+  await sql(
+    "insert into task_members (task_id, person_id) values ($1, $2) on conflict do nothing",
+    ["t_lumen_yenile", "p_deniz"],
+  );
+  await put("task_comments", {
+    id: "cmt_nora",
+    task_id: "t_nora_kreatif",
+    author_id: "p_selin",
+    mentioned_id: "p_ece",
+    body: "Kreatif onayı sende. Müşteri öğleden sonra bakar.",
+  });
+  await put("plan_items", {
+    id: "plan_seo",
+    week_start: "2026-11-09",
+    day: "2026-11-12",
+    title: "SEO raporlarını çıkar",
+    body: "Kuzey, Lumen ve Nora.",
+    owner_id: "p_deniz",
+    assignee_id: "p_emre",
+  });
+  await put("plan_comments", {
+    id: "pnote_1",
+    plan_item_id: "plan_seo",
+    author_id: "p_emre",
+    body: "Lumen’i yenileme notuyla birlikte yazarım.",
+  });
+  await put("recurring_rules", {
+    id: "rule_seo",
+    title: "Aylık SEO raporu",
+    board_id: "b_seo",
+    service: "seo",
+    company_id: null,
+    assignee_id: "p_deniz",
+    day_of_month: 5,
+    is_sample: true,
+  });
+  await put("recurring_rules", {
+    id: "rule_fatura",
+    title: "Fatura kontrolü",
+    board_id: "b_ajans",
+    service: null,
+    company_id: null,
+    assignee_id: "p_selin",
+    day_of_month: 3,
+    is_sample: true,
+  });
+  await sql(
+    "insert into recurring_runs (rule_id, period, task_id) values ('rule_seo', '2026-11', 't_seo_rapor') on conflict do nothing",
+  );
 
   const credentials = [
     ["cred_lumen_shop", "c_lumen", "b_lumen", "shopify", "Lumen mağaza", "https://lumen-optik.example/admin", "atolye", "lumen-optik.example", "Örnek kayıt. Gizli alan boş bırakıldı."],

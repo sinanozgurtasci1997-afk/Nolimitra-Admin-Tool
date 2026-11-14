@@ -8,6 +8,7 @@ import { ensureReady } from "@/lib/seed";
 export type Viewer = {
   name: string;
   email: string;
+  subject: string;
   kind: "person" | "key";
   simulated: boolean;
   stage: "production" | "preview";
@@ -24,6 +25,7 @@ export async function withDesk<T>(
       (identity.kind === "person" ? identity.email : "") ||
       (identity.kind === "key" ? "API anahtarı" : "Ekip"),
     email: identity.email,
+    subject: identity.sub,
     kind: identity.kind,
     simulated: identity.simulated,
     stage: identity.stage,

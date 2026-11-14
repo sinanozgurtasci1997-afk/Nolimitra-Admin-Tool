@@ -89,6 +89,16 @@ function serial(iso: string): number {
   return era * 146097 + dayOfEra - 719468;
 }
 
+export function weekday(iso: string): number {
+  const base = serial("1970-01-01");
+  const delta = serial(iso) - base;
+  return ((3 + delta) % 7 + 7) % 7;
+}
+
+export function weekStart(iso: string): string {
+  return addDays(iso, -weekday(iso));
+}
+
 export function daysUntil(today: string, end: string): number {
   return serial(end) - serial(today);
 }
