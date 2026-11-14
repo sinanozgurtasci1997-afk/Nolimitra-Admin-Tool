@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   addDays,
+  addMonths,
   contractPhase,
   daysUntil,
   formatMonth,
@@ -25,6 +26,12 @@ test("day math ignores the clock timezone", () => {
   assert.equal(daysUntil("2026-11-14", "2026-11-10"), -4);
   assert.equal(isDay("2026-02-29"), false);
   assert.equal(isDay("2024-02-29"), true);
+});
+
+test("adding months clamps the day to the target month", () => {
+  assert.equal(addMonths("2026-11-28", 12), "2027-11-28");
+  assert.equal(addMonths("2026-01-31", 1), "2026-02-28");
+  assert.equal(addMonths("2026-12-15", 2), "2027-02-15");
 });
 
 test("contract phase uses a 45 day window", () => {

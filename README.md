@@ -6,7 +6,8 @@ Masaüstü program değildir. Tarayıcıdan açılan bir sunucu uygulamasıdır.
 
 ## Ne yapılır
 
-- Firma kartı: markalar, sözleşmeler, WordPress, hosting, alan adı, GA4, Shopify ve reklam hesabı notları.
+- Firma kartı: markalar, sözleşmeler, WordPress, hosting, alan adı, GA4, Shopify ve reklam hesabı. Alan adı ve hosting için yenileme tarihi tutulur.
+- Sözleşme: ücret ve bitiş değişir, süre uzar, değişiklik izi kalır. Özet, düğmeye basmadan sonraki üç ayın kesilecek tutarını gösterir.
 - Görev panosu: sütunlar, kişi, hizmet ve firmaya göre. Kişi sayfası hem üzerindeki işi hem başkasına atadığını gösterir.
 - Aylık defter: sözleşmeden üretilecek gelir, tahsil ve ajans gideri. Müşteri adına geçen reklam bakiyesi işletme giderinden ayrıdır.
 - Bağlantılar: Shopify Partner, GA4 ve Meta anahtarı yokken örnek kayıtlar görünür. Anahtar bağlanınca veriler aynı kampanya kartına yazılır. Claude ve Grok yalnızca taslak üretir; reklam hesabına bir şey göndermez.

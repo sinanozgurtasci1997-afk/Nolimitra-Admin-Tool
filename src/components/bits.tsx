@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { contractPhase, formatDay, formatMonth, shiftMonth } from "@/lib/dates";
-import { hrefWith, safeHttpUrl } from "@/lib/format";
+import { formatMoney, hrefWith, safeHttpUrl } from "@/lib/format";
 import { PHASE_LABEL, SERVICE_LABEL, type Service } from "@/lib/labels";
 
 export function PageFallback({ title }: { title: string }) {
@@ -119,6 +119,31 @@ export function ExternalLink({ href, children }: { href: string; children: React
     <a href={safe} target="_blank" rel="noreferrer" className="underline decoration-copper/50 underline-offset-4">
       {children}
     </a>
+  );
+}
+
+export function QuarterStrip({
+  months,
+}: {
+  months: { period: string; total: number; lines: { service: string; amount: number }[] }[];
+}) {
+  return (
+    <section className="grid gap-3 sm:grid-cols-3">
+      {months.map((month) => (
+        <article key={month.period} className="rounded-2xl border bg-card px-4 py-3">
+          <p className="text-[11px] uppercase tracking-[0.16em] text-muted-foreground">{formatMonth(month.period)}</p>
+          <p className="mt-2 text-2xl font-semibold tabular-nums">{formatMoney(month.total)}</p>
+          <ul className="mt-2 grid gap-1">
+            {month.lines.map((line) => (
+              <li key={line.service} className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                <span>{line.service === "seo" || line.service === "software" || line.service === "performance" ? SERVICE_LABEL[line.service] : line.service}</span>
+                <span className="tabular-nums">{formatMoney(line.amount)}</span>
+              </li>
+            ))}
+          </ul>
+        </article>
+      ))}
+    </section>
   );
 }
 

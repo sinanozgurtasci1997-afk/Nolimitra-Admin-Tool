@@ -1,7 +1,7 @@
 import "server-only";
 
 import { randomUUID } from "node:crypto";
-import { contractPhase, daysUntil, istanbulStamp, monthBounds } from "@/lib/dates";
+import { addDays, contractPhase, daysUntil, istanbulStamp, monthBounds, shiftMonth } from "@/lib/dates";
 import { sql } from "@/lib/db";
 import type { ContractPhase } from "@/lib/dates";
 
@@ -163,6 +163,23 @@ export type CredentialRow = {
   externalRef: string;
   notes: string;
   hasSecret: boolean;
+  renewsOn: string;
+};
+
+export type RenewalRow = {
+  id: string;
+  companyId: string;
+  companyName: string;
+  kind: string;
+  label: string;
+  renewsOn: string;
+  daysLeft: number;
+};
+
+export type MonthOutlook = {
+  period: string;
+  total: number;
+  lines: { service: string; amount: number }[];
 };
 
 export type StoreRow = {
@@ -333,21 +350,37 @@ export async function listContracts(today: string, service = ""): Promise<Contra
   });
 }
 
-export async function forecast(period: string): Promise<MoneyBucket[]> {
+export async function forecast(period: string, companyId = ""): Promise<MoneyBucket[]> {
   const { start, end } = monthBounds(period);
   const rows = await sql<Row>(
     `select service, currency, coalesce(sum(monthly_fee), 0) as amount
      from contracts
      where status = 'active' and start_date <= $1 and end_date >= $2
+       and ($3 = '' or company_id = $3)
      group by service, currency
      order by service`,
-    [end, start],
+    [end, start, companyId],
   );
   return rows.map((row) => ({
     service: str(row, "service"),
     currency: str(row, "currency"),
     amount: num(row, "amount"),
   }));
+}
+
+export async function outlookMonths(start: string, count: number, companyId = ""): Promise<MonthOutlook[]> {
+  const months: MonthOutlook[] = [];
+  let period = start;
+  for (let index = 0; index < count; index += 1) {
+    const rows = (await forecast(period, companyId)).filter((row) => row.currency === "TRY");
+    months.push({
+      period,
+      total: rows.reduce((sum, row) => sum + row.amount, 0),
+      lines: rows.map((row) => ({ service: row.service, amount: row.amount })),
+    });
+    period = shiftMonth(period, 1);
+  }
+  return months;
 }
 
 export async function listRevenue(period: string): Promise<RevenueRow[]> {
@@ -500,7 +533,7 @@ export async function getCompany(id: string, today: string) {
   const brands = await sql<Row>("select * from brands where company_id = $1 order by name", [id]);
   const contracts = (await listContracts(today)).filter((item) => item.companyId === id);
   const credentials = await sql<Row>(
-    `select cr.id, cr.company_id, cr.brand_id, cr.kind, cr.label, cr.url, cr.username, cr.external_ref, cr.notes,
+    `select cr.id, cr.company_id, cr.brand_id, cr.kind, cr.label, cr.url, cr.username, cr.external_ref, cr.notes, cr.renews_on,
       (cr.secret <> '') as has_secret, coalesce(b.name, '') as brand_name
      from credentials cr
      left join brands b on b.id = cr.brand_id
@@ -547,6 +580,53 @@ function mapCredential(row: Row): CredentialRow {
     externalRef: str(row, "external_ref"),
     notes: str(row, "notes"),
     hasSecret: bool(row, "has_secret"),
+    renewsOn: str(row, "renews_on"),
+  };
+}
+
+export async function listRenewals(today: string, companyId = ""): Promise<RenewalRow[]> {
+  const until = addDays(today, 120);
+  const rows = await sql<Row>(
+    `select cr.id, cr.company_id, cr.kind, cr.label, cr.renews_on, c.name as company_name
+     from credentials cr
+     join companies c on c.id = cr.company_id
+     where coalesce(cr.renews_on, '') <> ''
+       and cr.renews_on <= $1
+       and ($2 = '' or cr.company_id = $2)
+     order by cr.renews_on
+     limit 40`,
+    [until, companyId],
+  );
+  return rows.map((row) => {
+    const renewsOn = str(row, "renews_on");
+    return {
+      id: str(row, "id"),
+      companyId: str(row, "company_id"),
+      companyName: str(row, "company_name"),
+      kind: str(row, "kind"),
+      label: str(row, "label"),
+      renewsOn,
+      daysLeft: daysUntil(today, renewsOn),
+    };
+  });
+}
+
+export async function getContract(id: string, today: string) {
+  const rows = await listContracts(today);
+  const contract = rows.find((item) => item.id === id);
+  if (!contract) return null;
+  const events = await sql<Row>(
+    `select id, actor_name, body, created_at from contract_events where contract_id = $1 order by created_at desc limit 30`,
+    [id],
+  );
+  return {
+    contract,
+    events: events.map((row) => ({
+      id: str(row, "id"),
+      actor: str(row, "actor_name"),
+      body: str(row, "body"),
+      at: istanbulStamp(row.created_at),
+    })),
   };
 }
 

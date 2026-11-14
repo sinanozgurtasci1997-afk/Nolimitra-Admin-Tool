@@ -318,6 +318,7 @@ export async function insertSample() {
       secret: "",
       external_ref: externalRef,
       notes,
+      renews_on: id === "cred_lumen_domain" ? "2026-12-18" : id === "cred_kuzey_domain" ? "2027-01-20" : id === "cred_kuzey_host" ? "2027-03-04" : "",
       is_sample: true,
     });
   }

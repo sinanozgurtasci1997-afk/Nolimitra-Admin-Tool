@@ -24,7 +24,8 @@ import {
   REVENUE_STATUSES,
   ROLES,
 } from "@/lib/labels";
-import { isPeriod } from "@/lib/dates";
+import { addMonths, isPeriod, istanbulToday } from "@/lib/dates";
+import { formatMoney } from "@/lib/format";
 import { ensureMonth } from "@/lib/queries";
 import {
   fail,
@@ -105,21 +106,42 @@ export async function saveBrand(_prev: ActionState, form: FormData): Promise<Act
   return run(async () => {
     const companyId = readIdField(form, "company_id", true);
     if (fail(companyId)) return { error: companyId.error, done: false };
+    const idRaw = readIdField(form, "id", false);
+    if (fail(idRaw)) return { error: idRaw.error, done: false };
     if (!(await exists("companies", companyId))) return { error: "Firma bulunamadı.", done: false };
     const name = readRequired(form, "name", 120, "Marka adı");
     if (fail(name)) return { error: name.error, done: false };
     const website = readUrl(form, "website");
     if (fail(website)) return { error: website.error, done: false };
+    const notes = readNotes(form);
+    if (idRaw) {
+      const updated = await sql(
+        "update brands set name = $3, website = $4, notes = $5 where id = $1 and company_id = $2 returning id",
+        [idRaw, companyId, name, website, notes],
+      );
+      if (!updated.length) return { error: "Marka bulunamadı.", done: false };
+      return saved();
+    }
     await sql(
       `insert into brands (id, company_id, name, website, notes, is_sample) values ($1, $2, $3, $4, $5, false)`,
-      [newId(), companyId, name, website, readNotes(form)],
+      [newId(), companyId, name, website, notes],
     );
     return saved();
   });
 }
 
-export async function saveContract(_prev: ActionState, form: FormData): Promise<ActionState> {
+export async function deleteBrand(_prev: ActionState, form: FormData): Promise<ActionState> {
   return run(async () => {
+    if (form.get("confirm") !== "1") return { error: "Silmek için onay kutusunu işaretleyin.", done: false };
+    const id = readIdField(form, "id", true);
+    if (fail(id)) return { error: id.error, done: false };
+    await sql("delete from brands where id = $1", [id]);
+    return saved();
+  });
+}
+
+export async function saveContract(_prev: ActionState, form: FormData): Promise<ActionState> {
+  return run(async (viewer) => {
     const companyId = readIdField(form, "company_id", true);
     if (fail(companyId)) return { error: companyId.error, done: false };
     const brandId = readIdField(form, "brand_id", false);
@@ -148,26 +170,89 @@ export async function saveContract(_prev: ActionState, form: FormData): Promise<
     }
     const status = readChoice(form, "status", CONTRACT_STATUSES, "Durum");
     if (fail(status) || !status) return { error: "Durum geçersiz.", done: false };
+    const idRaw = readIdField(form, "id", false);
+    if (fail(idRaw)) return { error: idRaw.error, done: false };
+    const notes = readNotes(form);
+    const autoRenew = form.get("auto_renew") === "1";
+    if (idRaw) {
+      const previous = await sql<{ monthly_fee: string; end_date: string; currency: string }>(
+        "select monthly_fee, end_date, currency from contracts where id = $1 and company_id = $2",
+        [idRaw, companyId],
+      );
+      if (!previous[0]) return { error: "Sözleşme bulunamadı.", done: false };
+      await sql(
+        `update contracts set brand_id=$2, service=$3, title=$4, start_date=$5, end_date=$6, monthly_fee=$7,
+         currency=$8, billing_day=$9, status=$10, auto_renew=$11, notes=$12 where id=$1`,
+        [idRaw, brandId || null, service, title, start, end, fee, currency, billingDay, status, autoRenew, notes],
+      );
+      await sql(
+        `update revenue_entries set expected_amount = $2
+         where contract_id = $1 and status = 'planned' and invoiced_amount = 0 and collected_amount = 0`,
+        [idRaw, fee],
+      );
+      const changes: string[] = [];
+      if (Number(previous[0].monthly_fee) !== fee) {
+        changes.push(`Aylık ücret ${formatMoney(fee, currency)} oldu.`);
+      }
+      if (previous[0].end_date !== end) changes.push(`Bitiş ${end} oldu.`);
+      if (changes.length) {
+        await sql("insert into contract_events (id, contract_id, actor_name, body) values ($1,$2,$3,$4)", [
+          newId(),
+          idRaw,
+          viewer.kind === "key" ? `Anahtar ${viewer.name}` : viewer.name,
+          changes.join(" "),
+        ]);
+      }
+      return saved();
+    }
+    const id = newId();
     await sql(
       `insert into contracts (
         id, company_id, brand_id, service, title, start_date, end_date, monthly_fee, currency, billing_day, status, auto_renew, notes, is_sample
       ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,false)`,
-      [
-        newId(),
-        companyId,
-        brandId || null,
-        service,
-        title,
-        start,
-        end,
-        fee,
-        currency,
-        billingDay,
-        status,
-        form.get("auto_renew") === "1",
-        readNotes(form),
-      ],
+      [id, companyId, brandId || null, service, title, start, end, fee, currency, billingDay, status, autoRenew, notes],
     );
+    return saved(`/sozlesmeler/${id}`);
+  });
+}
+
+export async function renewContract(_prev: ActionState, form: FormData): Promise<ActionState> {
+  return run(async (viewer) => {
+    const id = readIdField(form, "id", true);
+    if (fail(id)) return { error: id.error, done: false };
+    const months = Number(String(form.get("months") ?? ""));
+    if (!Number.isInteger(months) || months < 1 || months > 36) {
+      return { error: "Uzatma 1 ile 36 ay arasında olmalı.", done: false };
+    }
+    const feeRaw = String(form.get("monthly_fee") ?? "").trim();
+    let nextFee: number | null = null;
+    if (feeRaw) {
+      const parsed = readMoney(form, "monthly_fee", "Yeni aylık ücret");
+      if (fail(parsed)) return { error: parsed.error, done: false };
+      nextFee = parsed;
+    }
+    const rows = await sql<{ end_date: string; monthly_fee: string; status: string; currency: string }>(
+      "select end_date, monthly_fee, status, currency from contracts where id = $1",
+      [id],
+    );
+    if (!rows[0]) return { error: "Sözleşme bulunamadı.", done: false };
+    if (rows[0].status === "cancelled") return { error: "İptal edilmiş sözleşme uzatılamaz.", done: false };
+    const today = istanbulToday();
+    const base = rows[0].end_date >= today ? rows[0].end_date : today;
+    const end = addMonths(base, months);
+    const fee = nextFee ?? Number(rows[0].monthly_fee);
+    await sql("update contracts set end_date = $2, monthly_fee = $3, status = 'active' where id = $1", [id, end, fee]);
+    await sql(
+      `update revenue_entries set expected_amount = $2
+       where contract_id = $1 and status = 'planned' and invoiced_amount = 0 and collected_amount = 0`,
+      [id, fee],
+    );
+    await sql("insert into contract_events (id, contract_id, actor_name, body) values ($1,$2,$3,$4)", [
+      newId(),
+      id,
+      viewer.kind === "key" ? `Anahtar ${viewer.name}` : viewer.name,
+      `${months} ay uzatıldı. Yeni bitiş ${end}. Aylık ücret ${formatMoney(fee, rows[0].currency)}.`,
+    ]);
     return saved();
   });
 }
@@ -381,21 +466,28 @@ export async function saveCredential(_prev: ActionState, form: FormData): Promis
     const url = readUrl(form);
     if (fail(url)) return { error: url.error, done: false };
     const secret = String(form.get("secret") ?? "").slice(0, 2000);
+    const renews = readDay(form, "renews_on", "Yenileme", false);
+    if (fail(renews)) return { error: renews.error, done: false };
+    const username = readOptional(form, "username", 120);
+    const externalRef = readOptional(form, "external_ref", 160);
+    const notes = readNotes(form);
+    const idRaw = readIdField(form, "id", false);
+    if (fail(idRaw)) return { error: idRaw.error, done: false };
+    if (idRaw) {
+      const updated = await sql(
+        `update credentials set brand_id=$2, kind=$3, label=$4, url=$5, username=$6,
+         secret = case when $7 = '' then secret else $7 end,
+         external_ref=$8, notes=$9, renews_on=$10, updated_at=now()
+         where id=$1 and company_id=$11 returning id`,
+        [idRaw, brandId || null, kind, label, url, username, secret, externalRef, notes, renews, companyId],
+      );
+      if (!updated.length) return { error: "Kayıt bulunamadı.", done: false };
+      return saved();
+    }
     await sql(
-      `insert into credentials (id, company_id, brand_id, kind, label, url, username, secret, external_ref, notes, is_sample)
-       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,false)`,
-      [
-        newId(),
-        companyId,
-        brandId || null,
-        kind,
-        label,
-        url,
-        readOptional(form, "username", 120),
-        secret,
-        readOptional(form, "external_ref", 160),
-        readNotes(form),
-      ],
+      `insert into credentials (id, company_id, brand_id, kind, label, url, username, secret, external_ref, notes, renews_on, is_sample)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,false)`,
+      [newId(), companyId, brandId || null, kind, label, url, username, secret, externalRef, notes, renews],
     );
     return saved();
   });

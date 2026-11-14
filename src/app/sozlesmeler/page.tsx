@@ -87,7 +87,9 @@ async function ContractsPage({ searchParams }: { searchParams: Search }) {
                   <Link href={`/firmalar/${item.companyId}`} className="font-medium underline">
                     {item.companyName}
                   </Link>
-                  <p className="text-muted-foreground">{item.title}</p>
+                  <Link href={`/sozlesmeler/${item.id}`} className="text-muted-foreground underline">
+                    {item.title}
+                  </Link>
                 </td>
                 <td className="px-4 py-3">
                   <ServicePill service={item.service} />

@@ -47,7 +47,7 @@ import {
   SERVICE_LABEL,
 } from "@/lib/labels";
 import { cn } from "@/lib/utils";
-import { clearSample, deleteCredential, deleteExpense, deleteTask, loadSample, openMonth, revealSecret, saveBrand, saveCampaign, saveCompany, saveContract, saveCredential, saveExpense, savePerson, saveRevenue, saveTask, createJob, createPerson, syncGa4, syncMeta, syncShopify } from "@/app/actions";
+import { clearSample, deleteBrand, deleteCredential, deleteExpense, deleteTask, loadSample, openMonth, renewContract, revealSecret, saveBrand, saveCampaign, saveCompany, saveContract, saveCredential, saveExpense, savePerson, saveRevenue, saveTask, createJob, createPerson, syncGa4, syncMeta, syncShopify } from "@/app/actions";
 
 export type Choice = { id: string; name: string; companyId?: string };
 
@@ -212,17 +212,55 @@ export function CompanyEdit({ company }: { company: Parameters<typeof CompanyFie
 export function BrandDialog({ companyId }: { companyId: string }) {
   return (
     <FormDialog label="Marka ekle" title="Yeni marka" action={saveBrand} submitLabel="Markayı kaydet" variant="outline">
+      <BrandFields companyId={companyId} />
+    </FormDialog>
+  );
+}
+
+export function BrandFields({
+  companyId,
+  brand,
+}: {
+  companyId: string;
+  brand?: { id: string; name: string; website: string; notes: string };
+}) {
+  return (
+    <>
       <input type="hidden" name="company_id" value={companyId} />
+      {brand ? <input type="hidden" name="id" value={brand.id} /> : null}
       <Field label="Marka adı">
-        <Input name="name" required maxLength={120} />
+        <Input name="name" required maxLength={120} defaultValue={brand?.name} />
       </Field>
       <Field label="Site">
-        <Input name="website" placeholder="https://" maxLength={300} />
+        <Input name="website" placeholder="https://" maxLength={300} defaultValue={brand?.website} />
       </Field>
       <Field label="Not">
-        <Textarea name="notes" />
+        <Textarea name="notes" defaultValue={brand?.notes} />
       </Field>
-    </FormDialog>
+    </>
+  );
+}
+
+export function BrandEdit({
+  companyId,
+  brand,
+}: {
+  companyId: string;
+  brand: { id: string; name: string; website: string; notes: string };
+}) {
+  return (
+    <div className="grid gap-4">
+      <BoundForm action={saveBrand} submitLabel="Markayı güncelle">
+        <BrandFields companyId={companyId} brand={brand} />
+      </BoundForm>
+      <BoundForm action={deleteBrand} submitLabel="Markayı sil" danger>
+        <input type="hidden" name="id" value={brand.id} />
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" name="confirm" value="1" required />
+          Silmeyi onaylıyorum
+        </label>
+      </BoundForm>
+    </div>
   );
 }
 
@@ -242,20 +280,70 @@ export function ContractDialog({
   );
 }
 
+export type ContractDraft = {
+  id: string;
+  companyId: string;
+  brandId: string;
+  title: string;
+  service: string;
+  status: string;
+  startDate: string;
+  endDate: string;
+  monthlyFee: number;
+  currency: string;
+  billingDay: number;
+  autoRenew: boolean;
+  notes: string;
+};
+
+export function ContractEditor({
+  companies,
+  brands,
+  contract,
+}: {
+  companies: Choice[];
+  brands: Choice[];
+  contract: ContractDraft;
+}) {
+  return (
+    <BoundForm action={saveContract} submitLabel="Sözleşmeyi güncelle">
+      <ContractFields companies={companies} brands={brands} companyId={contract.companyId} contract={contract} />
+    </BoundForm>
+  );
+}
+
+export function RenewForm({ contractId, fee }: { contractId: string; fee: number }) {
+  return (
+    <BoundForm action={renewContract} submitLabel="Süreyi uzat">
+      <input type="hidden" name="id" value={contractId} />
+      <Field label="Kaç ay">
+        <Input name="months" type="number" min={1} max={36} defaultValue={12} required />
+      </Field>
+      <Field label="Yeni aylık ücret">
+        <Input name="monthly_fee" inputMode="decimal" placeholder={String(fee)} />
+      </Field>
+      <p className="text-xs text-muted-foreground">Ücreti boş bırakırsanız mevcut aylık tutar durur. Bitiş, yürürlükteki bitişin üstüne eklenir.</p>
+    </BoundForm>
+  );
+}
+
 function ContractFields({
   companies,
   brands,
   companyId,
+  contract,
 }: {
   companies: Choice[];
   brands: Choice[];
   companyId?: string;
+  contract?: ContractDraft;
 }) {
-  const [company, setCompany] = useState(companyId ?? companies[0]?.id ?? "");
+  const [company, setCompany] = useState(contract?.companyId ?? companyId ?? companies[0]?.id ?? "");
   const visible = brands.filter((brand) => !company || brand.companyId === company);
   return (
     <>
-      {companyId ? <input type="hidden" name="company_id" value={companyId} /> : (
+      {contract ? <input type="hidden" name="id" value={contract.id} /> : null}
+      {companyId || contract ? <input type="hidden" name="company_id" value={contract?.companyId ?? companyId} /> : (
         <Field label="Firma">
           <Select name="company_id" value={company} onChange={(event) => setCompany(event.target.value)} required>
             {companies.map((item) => (
@@ -267,7 +355,7 @@ function ContractFields({
         </Field>
       )}
       <Field label="Marka">
-        <Select name="brand_id" defaultValue="">
+        <Select name="brand_id" defaultValue={contract?.brandId ?? ""}>
           <option value="">Firma geneli</option>
           {visible.map((item) => (
             <option key={item.id} value={item.id}>
@@ -277,14 +365,14 @@ function ContractFields({
         </Select>
       </Field>
       <Field label="Ad">
-        <Input name="title" required maxLength={160} />
+        <Input name="title" required maxLength={160} defaultValue={contract?.title} />
       </Field>
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Hizmet">
-          <ServiceSelect />
+          <ServiceSelect value={contract?.service} />
         </Field>
         <Field label="Durum">
-          <Select name="status" defaultValue="active">
+          <Select name="status" defaultValue={contract?.status ?? "active"}>
             {CONTRACT_STATUSES.map((status) => (
               <option key={status} value={status}>
                 {CONTRACT_STATUS_LABEL[status]}
@@ -295,33 +383,33 @@ function ContractFields({
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Başlangıç">
-          <Input name="start_date" type="date" required />
+          <Input name="start_date" type="date" required defaultValue={contract?.startDate} />
         </Field>
         <Field label="Bitiş">
-          <Input name="end_date" type="date" required />
+          <Input name="end_date" type="date" required defaultValue={contract?.endDate} />
         </Field>
       </div>
       <div className="grid gap-3 sm:grid-cols-3">
         <Field label="Aylık ücret">
-          <Input name="monthly_fee" inputMode="decimal" required defaultValue="0" />
+          <Input name="monthly_fee" inputMode="decimal" required defaultValue={contract ? String(contract.monthlyFee) : "0"} />
         </Field>
         <Field label="Para birimi">
-          <Select name="currency" defaultValue="TRY">
+          <Select name="currency" defaultValue={contract?.currency ?? "TRY"}>
             {CURRENCIES.map((currency) => (
               <option key={currency}>{currency}</option>
             ))}
           </Select>
         </Field>
         <Field label="Fatura günü">
-          <Input name="billing_day" type="number" min={1} max={28} defaultValue={1} />
+          <Input name="billing_day" type="number" min={1} max={28} defaultValue={contract?.billingDay ?? 1} />
         </Field>
       </div>
       <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" name="auto_renew" value="1" />
+        <input type="checkbox" name="auto_renew" value="1" defaultChecked={contract?.autoRenew} />
         Bitişte yenilemeyi hatırlat
       </label>
       <Field label="Not">
-        <Textarea name="notes" />
+        <Textarea name="notes" defaultValue={contract?.notes} />
       </Field>
     </>
   );
@@ -595,12 +683,58 @@ export function RevenueForm({
   );
 }
 
+export type CredentialDraft = {
+  id: string;
+  kind: string;
+  label: string;
+  brandId: string;
+  url: string;
+  username: string;
+  externalRef: string;
+  notes: string;
+  renewsOn: string;
+  hasSecret: boolean;
+};
+
 export function CredentialDialog({ companyId, brands }: { companyId: string; brands: Choice[] }) {
   return (
-    <FormDialog label="Bilgi ekle" title="Panel kaydı" description="Şifre sayfada düz metin olarak durmaz. Göstermek ayrıca istenir." action={saveCredential} submitLabel="Kaydı sakla" variant="outline">
+    <FormDialog label="Bilgi ekle" title="Panel kaydı" description="Alan adı ve hosting için yenileme tarihi girin. Şifre sayfada açık durmaz." action={saveCredential} submitLabel="Kaydı sakla" variant="outline">
+      <CredentialFields companyId={companyId} brands={brands} />
+    </FormDialog>
+  );
+}
+
+export function CredentialEdit({
+  companyId,
+  brands,
+  record,
+}: {
+  companyId: string;
+  brands: Choice[];
+  record: CredentialDraft;
+}) {
+  return (
+    <BoundForm action={saveCredential} submitLabel="Kaydı güncelle">
+      <CredentialFields companyId={companyId} brands={brands} record={record} />
+    </BoundForm>
+  );
+}
+
+function CredentialFields({
+  companyId,
+  brands,
+  record,
+}: {
+  companyId: string;
+  brands: Choice[];
+  record?: CredentialDraft;
+}) {
+  return (
+    <>
       <input type="hidden" name="company_id" value={companyId} />
+      {record ? <input type="hidden" name="id" value={record.id} /> : null}
       <Field label="Tür">
-        <Select name="kind" defaultValue="wordpress">
+        <Select name="kind" defaultValue={record?.kind ?? "wordpress"}>
           {CREDENTIAL_KINDS.map((kind) => (
             <option key={kind} value={kind}>
               {CREDENTIAL_KIND_LABEL[kind]}
@@ -609,10 +743,10 @@ export function CredentialDialog({ companyId, brands }: { companyId: string; bra
         </Select>
       </Field>
       <Field label="Ad">
-        <Input name="label" required maxLength={120} />
+        <Input name="label" required maxLength={120} defaultValue={record?.label} />
       </Field>
       <Field label="Marka">
-        <Select name="brand_id" defaultValue="">
+        <Select name="brand_id" defaultValue={record?.brandId ?? ""}>
           <option value="">Firma geneli</option>
           {brands.map((item) => (
             <option key={item.id} value={item.id}>
@@ -622,21 +756,26 @@ export function CredentialDialog({ companyId, brands }: { companyId: string; bra
         </Select>
       </Field>
       <Field label="Adres">
-        <Input name="url" placeholder="https://" />
+        <Input name="url" placeholder="https://" defaultValue={record?.url} />
       </Field>
-      <Field label="Kullanıcı">
-        <Input name="username" maxLength={120} />
-      </Field>
-      <Field label="Gizli bilgi">
-        <Input name="secret" type="password" autoComplete="new-password" maxLength={2000} />
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Kullanıcı">
+          <Input name="username" maxLength={120} defaultValue={record?.username} />
+        </Field>
+        <Field label="Yenileme tarihi">
+          <Input name="renews_on" type="date" defaultValue={record?.renewsOn} />
+        </Field>
+      </div>
+      <Field label={record?.hasSecret ? "Yeni gizli bilgi" : "Gizli bilgi"}>
+        <Input name="secret" type="password" autoComplete="new-password" maxLength={2000} placeholder={record?.hasSecret ? "Boş bırakılırsa eskisi durur" : ""} />
       </Field>
       <Field label="Dış numara">
-        <Input name="external_ref" placeholder="GA4 mülk no, act_ reklam hesabı, alan adı" maxLength={160} />
+        <Input name="external_ref" placeholder="GA4 mülk no, act_ reklam hesabı, alan adı" maxLength={160} defaultValue={record?.externalRef} />
       </Field>
       <Field label="Not">
-        <Textarea name="notes" />
+        <Textarea name="notes" defaultValue={record?.notes} />
       </Field>
-    </FormDialog>
+    </>
   );
 }
 

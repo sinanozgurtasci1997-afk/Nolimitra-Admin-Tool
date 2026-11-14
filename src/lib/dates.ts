@@ -93,6 +93,22 @@ export function daysUntil(today: string, end: string): number {
   return serial(end) - serial(today);
 }
 
+export function addMonths(iso: string, months: number): string {
+  let year = Number(iso.slice(0, 4));
+  let month = Number(iso.slice(5, 7)) + months;
+  const day = Number(iso.slice(8, 10));
+  while (month > 12) {
+    month -= 12;
+    year += 1;
+  }
+  while (month < 1) {
+    month += 12;
+    year -= 1;
+  }
+  const clamped = Math.min(day, lastDay(year, month));
+  return `${year}-${String(month).padStart(2, "0")}-${String(clamped).padStart(2, "0")}`;
+}
+
 export function addDays(iso: string, days: number): string {
   let year = Number(iso.slice(0, 4));
   let month = Number(iso.slice(5, 7));

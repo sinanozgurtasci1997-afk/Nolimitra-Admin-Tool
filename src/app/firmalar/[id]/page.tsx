@@ -2,23 +2,25 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { connection } from "next/server";
-import { ExternalLink, Gate, PageFallback, ServicePill } from "@/components/bits";
+import { ExternalLink, Gate, PageFallback, QuarterStrip, ServicePill } from "@/components/bits";
 import {
   BrandDialog,
+  BrandEdit,
   CampaignDialog,
   CompanyEdit,
   ContractDialog,
   CredentialDialog,
+  CredentialEdit,
   DeleteCredential,
   SecretReveal,
   TaskDialog,
 } from "@/components/forms";
 import { withDesk } from "@/lib/gate";
 import { formatDay, formatMoney } from "@/lib/format";
-import { istanbulToday } from "@/lib/dates";
+import { dueLabel, istanbulToday } from "@/lib/dates";
 import { CREDENTIAL_KIND_LABEL, PHASE_LABEL } from "@/lib/labels";
 import { isId } from "@/lib/validators";
-import { getCompany, listPeople } from "@/lib/queries";
+import { getCompany, listPeople, outlookMonths } from "@/lib/queries";
 
 export const instant = false;
 export const metadata = { title: "Firma" };
@@ -40,12 +42,12 @@ async function CompanyPage({ params }: { params: Promise<{ id: string }> }) {
   const result = await withDesk(async () => {
     const company = await getCompany(id, today);
     if (!company) return null;
-    const people = await listPeople(today);
-    return { ...company, people };
+    const [people, quarter] = await Promise.all([listPeople(today), outlookMonths(month, 3, id)]);
+    return { ...company, people, quarter };
   });
   if (!result.viewer) return <Gate />;
   if (!result.data) notFound();
-  const { company, brands, contracts, credentials, tasks, campaigns, people } = result.data;
+  const { company, brands, contracts, credentials, tasks, campaigns, people, quarter } = result.data;
   const openTasks = tasks.filter((task) => task.column !== "done");
   const choices = [{ id: company.id, name: company.name }];
   const brandChoices = brands.map((brand) => ({ id: brand.id, name: brand.name, companyId: company.id }));
@@ -74,6 +76,10 @@ async function CompanyPage({ params }: { params: Promise<{ id: string }> }) {
         })}
       </section>
       <section className="grid gap-3">
+        <h2 className="font-heading text-2xl">Üç ay</h2>
+        <QuarterStrip months={quarter} />
+      </section>
+      <section className="grid gap-3">
         <div className="flex items-center justify-between">
           <h2 className="font-heading text-2xl">Markalar</h2>
           <BrandDialog companyId={company.id} />
@@ -84,6 +90,12 @@ async function CompanyPage({ params }: { params: Promise<{ id: string }> }) {
             <li key={brand.id} className="rounded-2xl border bg-card px-4 py-3">
               <p className="font-medium">{brand.name}</p>
               {brand.website ? <ExternalLink href={brand.website}>{brand.website.replace(/^https?:\/\//, "")}</ExternalLink> : null}
+              <details className="mt-3">
+                <summary className="cursor-pointer text-sm text-muted-foreground">Düzenle</summary>
+                <div className="mt-3">
+                  <BrandEdit companyId={company.id} brand={brand} />
+                </div>
+              </details>
             </li>
           ))}
         </ul>
@@ -97,7 +109,9 @@ async function CompanyPage({ params }: { params: Promise<{ id: string }> }) {
           {contracts.map((item) => (
             <li key={item.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
               <div>
-                <p className="font-medium">{item.title}</p>
+                <Link href={`/sozlesmeler/${item.id}`} className="font-medium underline">
+                  {item.title}
+                </Link>
                 <p className="text-sm text-muted-foreground">
                   {item.brandName || "Firma geneli"} · fatura günü {item.billingDay} · {formatDay(item.endDate)}
                 </p>
@@ -129,7 +143,33 @@ async function CompanyPage({ params }: { params: Promise<{ id: string }> }) {
                 <p className="text-sm text-muted-foreground">{item.username}</p>
                 {item.url ? <ExternalLink href={item.url}>Paneli aç</ExternalLink> : null}
                 {item.externalRef ? <p className="text-sm">Dış numara: {item.externalRef}</p> : null}
+                {item.renewsOn ? (
+                  <p className={item.renewsOn < today ? "text-sm text-destructive" : "text-sm"}>
+                    Yenileme {formatDay(item.renewsOn)} · {dueLabel(today, item.renewsOn)}
+                  </p>
+                ) : null}
                 {item.notes ? <p className="text-sm text-muted-foreground">{item.notes}</p> : null}
+                <details className="mt-2">
+                  <summary className="cursor-pointer text-sm text-muted-foreground">Düzenle</summary>
+                  <div className="mt-3">
+                    <CredentialEdit
+                      companyId={company.id}
+                      brands={brandChoices}
+                      record={{
+                        id: item.id,
+                        kind: item.kind,
+                        label: item.label,
+                        brandId: item.brandId,
+                        url: item.url,
+                        username: item.username,
+                        externalRef: item.externalRef,
+                        notes: item.notes,
+                        renewsOn: item.renewsOn,
+                        hasSecret: item.hasSecret,
+                      }}
+                    />
+                  </div>
+                </details>
               </div>
               <div className="grid content-start gap-2">
                 <SecretReveal id={item.id} hasSecret={item.hasSecret} />

@@ -1,19 +1,20 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { connection } from "next/server";
-import { EmptyState, Gate, MonthSwitch, PageFallback, ServicePill, Stat } from "@/components/bits";
-import { OpenMonthButton, SampleTools } from "@/components/forms";
+import { EmptyState, Gate, MonthSwitch, PageFallback, QuarterStrip, ServicePill, Stat } from "@/components/bits";
+import { SampleTools } from "@/components/forms";
 import { withDesk } from "@/lib/gate";
 import { formatDay, formatMoney, first } from "@/lib/format";
 import { dueLabel, isPeriod, istanbulToday } from "@/lib/dates";
 import { SERVICE_LABEL, SERVICES } from "@/lib/labels";
 import {
-  forecast,
   listContracts,
   listExpenses,
   listPeople,
+  listRenewals,
   listRevenue,
   listTasks,
+  outlookMonths,
   sampleCompanyCount,
 } from "@/lib/queries";
 
@@ -36,25 +37,26 @@ async function Dashboard({ searchParams }: { searchParams: Search }) {
   const requested = first(params.ay);
   const month = isPeriod(requested) ? requested : today.slice(0, 7);
   const result = await withDesk(async (viewer) => {
-    const [revenue, expenses, contracts, tasks, people, outlook, samples] = await Promise.all([
+    const [revenue, expenses, contracts, tasks, people, quarter, renewals, samples] = await Promise.all([
       listRevenue(month),
       listExpenses(month),
       listContracts(today),
       listTasks({}, today),
       listPeople(today),
-      forecast(month),
+      outlookMonths(month, 3),
+      listRenewals(today),
       sampleCompanyCount(),
     ]);
-    return { revenue, expenses, contracts, tasks, people, outlook, samples, viewer };
+    return { revenue, expenses, contracts, tasks, people, quarter, renewals, samples, viewer };
   });
   if (!result.viewer) return <Gate />;
-  const { revenue, expenses, contracts, tasks, people, outlook, samples } = result.data;
+  const { revenue, expenses, contracts, tasks, people, quarter, renewals, samples } = result.data;
   const viewer = result.viewer;
   const book = revenue.filter((row) => row.currency === "TRY");
   const expected = book.reduce((sum, row) => sum + row.expected, 0);
   const invoiced = book.reduce((sum, row) => sum + row.invoiced, 0);
   const collected = book.reduce((sum, row) => sum + row.collected, 0);
-  const outlookTry = outlook.filter((row) => row.currency === "TRY").reduce((sum, row) => sum + row.amount, 0);
+  const outlookTry = quarter[0]?.total ?? 0;
   const ops = expenses
     .filter((row) => row.currency === "TRY" && row.category !== "reklam_aktarma")
     .reduce((sum, row) => sum + row.amount, 0);
@@ -65,7 +67,7 @@ async function Dashboard({ searchParams }: { searchParams: Search }) {
   const mine = people.find((person) => person.email && person.email.toLowerCase() === viewer.email.toLowerCase());
   const ending = contracts.filter((item) => item.phase === "ending" || item.phase === "expired").slice(0, 6);
   const overdue = tasks.filter((task) => task.overdue).slice(0, 6);
-  const maxService = Math.max(1, ...SERVICES.map((service) => outlook.filter((row) => row.service === service && row.currency === "TRY").reduce((sum, row) => sum + row.amount, 0)));
+  const maxService = Math.max(1, ...SERVICES.map((service) => quarter[0]?.lines.find((line) => line.service === service)?.amount ?? 0));
 
   return (
     <div className="grid gap-8">
@@ -94,9 +96,7 @@ async function Dashboard({ searchParams }: { searchParams: Search }) {
       ) : null}
       <section className="grid gap-3 lg:grid-cols-3">
         {SERVICES.map((service) => {
-          const amount = outlook
-            .filter((row) => row.service === service && row.currency === "TRY")
-            .reduce((sum, row) => sum + row.amount, 0);
+          const amount = quarter[0]?.lines.find((line) => line.service === service)?.amount ?? 0;
           return (
             <Link key={service} href={`/hizmet/${service}?ay=${month}`} className="rounded-2xl border bg-card p-4 hover:border-copper">
               <ServicePill service={service} />
@@ -109,7 +109,37 @@ async function Dashboard({ searchParams }: { searchParams: Search }) {
           );
         })}
       </section>
-      <OpenMonthButton period={month} />
+      <section className="grid gap-3">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <h2 className="font-heading text-2xl">Önümüzdeki üç ay</h2>
+          <Link href={`/aylik?ay=${month}`} className="text-sm underline">
+            Deftere geç
+          </Link>
+        </div>
+        <QuarterStrip months={quarter} />
+      </section>
+      <section className="grid gap-3">
+        <h2 className="font-heading text-2xl">Yenilenecek kayıtlar</h2>
+        {renewals.length === 0 ? (
+          <EmptyState title="Yakın yenileme yok" body="Alan adı ve hosting kartına bitiş tarihi yazın. 120 gün içindekiler burada durur." />
+        ) : (
+          <ul className="divide-y rounded-2xl border bg-card">
+            {renewals.slice(0, 6).map((item) => (
+              <li key={item.id}>
+                <Link href={`/firmalar/${item.companyId}`} className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-muted/60">
+                  <span>
+                    <span className="block font-medium">{item.label}</span>
+                    <span className="text-sm text-muted-foreground">{item.companyName}</span>
+                  </span>
+                  <span className={item.daysLeft < 0 ? "text-sm text-destructive" : "text-sm"}>
+                    {formatDay(item.renewsOn)} · {dueLabel(today, item.renewsOn)}
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
       <div className="grid gap-6 lg:grid-cols-2">
         <section className="grid gap-3">
           <h2 className="font-heading text-2xl">Biten sözleşmeler</h2>
