@@ -8,7 +8,7 @@ Masaüstü program değildir. Tarayıcıdan açılan bir sunucu uygulamasıdır.
 
 - Firma kartı: markalar, sözleşmeler, WordPress, hosting, alan adı, GA4, Shopify ve reklam hesabı. Alan adı ve hosting için yenileme tarihi tutulur.
 - Sözleşme: ücret ve bitiş değişir, süre uzar, değişiklik izi kalır. Özet, düğmeye basmadan sonraki üç ayın kesilecek tutarını gösterir.
-- Panolar: Ajans, SEO, yazılım, performans ve firma. Kartta üye, kontrol listesi, yorum ve iş kaydı var.
+- Projeler: adını yazdığınız pano. İçinde SEO, web tasarım, performans pazarlama ve analiz listeleri. Kartta etiket, personel, termin, kontrol listesi, yorum ve iş kaydı var.
 - Takvim fatura gününü, kart terminini, alan adı bitişini ve planı aynı ayda gösterir. Plan haftalık iş ve yanıt içindir.
 - Kullanıcı, oturumun bağlandığı kişidir. Parayı ve kasayı yürütme ile finans görür. Ay ve tekrarlayan kartlar kendiliğinden açılır.
 - Aylık defter: sözleşmeden üretilecek gelir, tahsil ve ajans gideri. Müşteri adına geçen reklam bakiyesi işletme giderinden ayrıdır.

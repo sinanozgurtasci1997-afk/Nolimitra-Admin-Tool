@@ -21,6 +21,9 @@ const TABLES = new Set([
   "plan_items",
   "plan_comments",
   "recurring_rules",
+  "projects",
+  "project_lists",
+  "labels",
 ]);
 
 type Value = string | number | boolean | null;
@@ -440,11 +443,75 @@ export async function insertSample() {
     status: "done",
     is_sample: true,
   });
+
+  await put("projects", {
+    id: "pr_nora",
+    name: "Marka Çalışması",
+    company_id: "c_nora",
+    brand_id: null,
+    is_sample: true,
+  });
+  const lists = [
+    ["pl_nora_seo", "SEO", 1, "seo"],
+    ["pl_nora_web", "Web Tasarım", 2, "software"],
+    ["pl_nora_perf", "Performans Pazarlama", 3, "performance"],
+    ["pl_nora_analiz", "Analiz", 4, null],
+  ] as const;
+  for (const [id, name, sort, service] of lists) {
+    await put("project_lists", {
+      id,
+      project_id: "pr_nora",
+      name,
+      sort_order: sort,
+      service,
+    });
+  }
+  await put("labels", { id: "lb_onay", project_id: "pr_nora", name: "Onay", color: "gold" });
+  await put("labels", { id: "lb_lansman", project_id: "pr_nora", name: "Lansman", color: "copper" });
+  await put("labels", { id: "lb_teknik", project_id: "pr_nora", name: "Teknik", color: "ink" });
+  await sql("update tasks set list_id = 'pl_nora_seo' where id in ('t_nora_sema', 't_nora_link')");
+  await sql("update tasks set list_id = 'pl_nora_web' where id = 't_nora_men'");
+  await sql("update tasks set list_id = 'pl_nora_perf' where id = 't_nora_kreatif'");
+  const links = [
+    ["t_nora_kreatif", "lb_onay"],
+    ["t_nora_kreatif", "lb_lansman"],
+    ["t_nora_men", "lb_lansman"],
+    ["t_nora_sema", "lb_teknik"],
+    ["t_nora_link", "lb_teknik"],
+  ];
+  for (const [taskId, labelId] of links) {
+    await sql(
+      "insert into task_labels (task_id, label_id) values ($1, $2) on conflict do nothing",
+      [taskId, labelId],
+    );
+  }
+  for (const personId of ["p_deniz", "p_ece", "p_kerem", "p_selin", "p_emre"]) {
+    await sql(
+      "insert into project_members (project_id, person_id) values ('pr_nora', $1) on conflict do nothing",
+      [personId],
+    );
+  }
+  const cardPeople = [
+    ["t_nora_kreatif", "p_ece"],
+    ["t_nora_kreatif", "p_selin"],
+    ["t_nora_sema", "p_emre"],
+    ["t_nora_men", "p_kerem"],
+    ["t_nora_men", "p_ece"],
+    ["t_nora_link", "p_emre"],
+    ["t_nora_link", "p_deniz"],
+  ];
+  for (const [taskId, personId] of cardPeople) {
+    await sql(
+      "insert into task_members (task_id, person_id) values ($1, $2) on conflict do nothing",
+      [taskId, personId],
+    );
+  }
 }
 
 export async function clearSampleData() {
   await sql("delete from agent_jobs where is_sample = true");
   await sql("delete from tasks where is_sample = true");
+  await sql("delete from projects where is_sample = true");
   await sql("delete from credentials where is_sample = true");
   await sql("delete from revenue_entries where is_sample = true");
   await sql("delete from campaigns where is_sample = true");

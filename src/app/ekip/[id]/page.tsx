@@ -6,7 +6,7 @@ import { Gate, PageFallback, ServicePill } from "@/components/bits";
 import { PersonEdit } from "@/components/forms";
 import { withDesk } from "@/lib/gate";
 import { dueLabel, istanbulToday } from "@/lib/dates";
-import { COLUMN_LABEL } from "@/lib/labels";
+import { cardHref, COLUMN_LABEL } from "@/lib/labels";
 import { isId } from "@/lib/validators";
 import { listPeople, listTasks } from "@/lib/queries";
 
@@ -66,7 +66,7 @@ async function PersonPage({ params }: { params: Promise<{ id: string }> }) {
         <ul className="divide-y rounded-2xl border bg-card">
           {assigned.map((task) => (
             <li key={task.id}>
-              <Link href={`/gorevler/${task.id}`} className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-muted/60">
+              <Link href={cardHref(task.id, task.projectId)} className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-muted/60">
                 <span>
                   <span className="block font-medium">{task.title}</span>
                   <span className="text-sm text-muted-foreground">
@@ -90,7 +90,7 @@ async function PersonPage({ params }: { params: Promise<{ id: string }> }) {
         <ul className="divide-y rounded-2xl border bg-card">
           {reported.map((task) => (
             <li key={task.id}>
-              <Link href={`/gorevler/${task.id}`} className="block px-4 py-3 hover:bg-muted/60">
+              <Link href={cardHref(task.id, task.projectId)} className="block px-4 py-3 hover:bg-muted/60">
                 <span className="font-medium">{task.title}</span>
                 <span className="mt-1 block text-sm text-muted-foreground">{task.assigneeName || "Atanmadı"}</span>
               </Link>

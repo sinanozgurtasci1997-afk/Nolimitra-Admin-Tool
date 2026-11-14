@@ -17,8 +17,10 @@ import {
   CURRENCIES,
   EXPENSE_CATEGORIES,
   EXPENSE_STATUSES,
+  DEFAULT_LISTS,
   isOneOf,
   JOB_KINDS,
+  LABEL_COLORS,
   PLATFORMS,
   PRIORITIES,
   PROVIDERS,
@@ -853,6 +855,15 @@ export async function addMember(_prev: ActionState, form: FormData): Promise<Act
     if (fail(personId)) return { error: personId.error, done: false };
     await sql("insert into task_members (task_id, person_id) values ($1,$2) on conflict do nothing", [taskId, personId]);
     await sql("update tasks set assignee_id = coalesce(assignee_id, $2) where id = $1", [taskId, personId]);
+    await sql(
+      `insert into project_members (project_id, person_id)
+       select pl.project_id, $2
+       from tasks t
+       join project_lists pl on pl.id = t.list_id
+       where t.id = $1
+       on conflict do nothing`,
+      [taskId, personId],
+    );
     return saved();
   });
 }
@@ -937,4 +948,243 @@ export async function addPlanComment(_prev: ActionState, form: FormData): Promis
 
 export async function guardMoney(viewer: Viewer): Promise<ActionState | null> {
   return requireMoney(viewer);
+}
+
+async function insertDefaultLists(projectId: string) {
+  for (const [index, list] of DEFAULT_LISTS.entries()) {
+    await sql(
+      "insert into project_lists (id, project_id, name, sort_order, service) values ($1,$2,$3,$4,$5)",
+      [newId(), projectId, list.name, index + 1, list.service || null],
+    );
+  }
+}
+
+export async function createProject(_prev: ActionState, form: FormData): Promise<ActionState> {
+  return run(async () => {
+    const name = readRequired(form, "name", 120, "Proje adı");
+    if (fail(name)) return { error: name.error, done: false };
+    let companyId = readIdField(form, "company_id", false);
+    if (fail(companyId)) return { error: companyId.error, done: false };
+    const brandId = readIdField(form, "brand_id", false);
+    if (fail(brandId)) return { error: brandId.error, done: false };
+    if (companyId && !(await exists("companies", companyId))) return { error: "Firma bulunamadı.", done: false };
+    if (brandId) {
+      const brands = await sql<{ company_id: string }>("select company_id from brands where id = $1", [brandId]);
+      if (!brands[0]) return { error: "Marka bulunamadı.", done: false };
+      if (companyId && brands[0].company_id !== companyId) return { error: "Marka bu firmaya ait değil.", done: false };
+      companyId = companyId || brands[0].company_id;
+    }
+    const id = newId();
+    await sql("insert into projects (id, name, company_id, brand_id, is_sample) values ($1,$2,$3,$4,false)", [
+      id,
+      name,
+      companyId || null,
+      brandId || null,
+    ]);
+    await insertDefaultLists(id);
+    return saved(`/projeler/${id}`);
+  });
+}
+
+export async function quickAddCard(form: FormData): Promise<ActionState> {
+  return run(async (viewer) => {
+    const actor = await resolveActor(viewer);
+    const title = readRequired(form, "title", 180, "Kart");
+    if (fail(title)) return { error: title.error, done: false };
+    const listId = readIdField(form, "list_id", true);
+    if (fail(listId)) return { error: listId.error, done: false };
+    const lists = await sql<{ project_id: string; service: string | null; company_id: string | null; brand_id: string | null }>(
+      `select l.project_id, l.service, p.company_id, p.brand_id
+       from project_lists l
+       join projects p on p.id = l.project_id
+       where l.id = $1`,
+      [listId],
+    );
+    if (!lists[0]) return { error: "Liste bulunamadı.", done: false };
+    const list = lists[0];
+    const id = newId();
+    await sql(
+      `insert into tasks (
+        id, title, company_id, brand_id, service, list_id, column_key, assignee_id, reporter_id, sort_order, is_sample
+      ) values (
+        $1,$2,$3,$4,$5,$6,'todo',$7,$7,
+        (select coalesce(max(sort_order), 0) + 1 from tasks where list_id = $6),
+        false
+      )`,
+      [id, title, list.company_id, list.brand_id, list.service, listId, actor.personId],
+    );
+    if (actor.personId) {
+      await sql("insert into task_members (task_id, person_id) values ($1,$2) on conflict do nothing", [id, actor.personId]);
+      await sql(
+        "insert into project_members (project_id, person_id) values ($1,$2) on conflict do nothing",
+        [list.project_id, actor.personId],
+      );
+    }
+    return saved();
+  });
+}
+
+export async function moveCard(id: string, listId: string): Promise<ActionState> {
+  return run(async (viewer) => {
+    if (!isId(id) || !isId(listId)) return { error: "Kart taşınamadı.", done: false };
+    const current = await sql<{ list_id: string | null }>("select list_id from tasks where id = $1", [id]);
+    if (!current[0]) return { error: "Kart bulunamadı.", done: false };
+    if (current[0].list_id === listId) return saved();
+    const lists = await sql<{ name: string }>("select name from project_lists where id = $1", [listId]);
+    if (!lists[0]) return { error: "Liste bulunamadı.", done: false };
+    await sql(
+      `update tasks set
+        list_id = $2,
+        service = coalesce((select service from project_lists where id = $2), service),
+        sort_order = (select coalesce(max(sort_order), 0) + 1 from tasks where list_id = $2),
+        updated_at = now()
+       where id = $1`,
+      [id, listId],
+    );
+    await sql("insert into task_events (id, task_id, actor_name, body) values ($1,$2,$3,$4)", [
+      newId(),
+      id,
+      actorName(viewer),
+      `Liste: ${lists[0].name}.`,
+    ]);
+    return saved();
+  });
+}
+
+export async function renameList(form: FormData): Promise<ActionState> {
+  return run(async () => {
+    const id = readIdField(form, "id", true);
+    if (fail(id)) return { error: id.error, done: false };
+    const name = readRequired(form, "name", 80, "Liste");
+    if (fail(name)) return { error: name.error, done: false };
+    const updated = await sql("update project_lists set name = $2 where id = $1 returning id", [id, name]);
+    if (!updated.length) return { error: "Liste bulunamadı.", done: false };
+    return saved();
+  });
+}
+
+export async function addList(_prev: ActionState, form: FormData): Promise<ActionState> {
+  return run(async () => {
+    const projectId = readIdField(form, "project_id", true);
+    if (fail(projectId)) return { error: projectId.error, done: false };
+    const name = readRequired(form, "name", 80, "Liste");
+    if (fail(name)) return { error: name.error, done: false };
+    const projects = await sql("select id from projects where id = $1", [projectId]);
+    if (!projects.length) return { error: "Proje bulunamadı.", done: false };
+    await sql(
+      `insert into project_lists (id, project_id, name, sort_order)
+       values ($1,$2,$3,(select coalesce(max(sort_order), 0) + 1 from project_lists where project_id = $2))`,
+      [newId(), projectId, name],
+    );
+    return saved();
+  });
+}
+
+async function setArchived(form: FormData, archived: boolean, viewer: Viewer): Promise<ActionState> {
+  const id = readIdField(form, "id", true);
+  if (fail(id)) return { error: id.error, done: false };
+  const column = archived ? "done" : "todo";
+  const updated = await sql(
+    "update tasks set archived = $2, column_key = $3, updated_at = now() where id = $1 returning id",
+    [id, archived, column],
+  );
+  if (!updated.length) return { error: "Kart bulunamadı.", done: false };
+  await sql("insert into task_events (id, task_id, actor_name, body) values ($1,$2,$3,$4)", [
+    newId(),
+    id,
+    actorName(viewer),
+    archived ? "Arşive alındı." : "Arşivden çıkarıldı.",
+  ]);
+  return saved();
+}
+
+export async function archiveCard(form: FormData): Promise<void> {
+  await run(async (viewer) => setArchived(form, true, viewer));
+}
+
+export async function restoreCard(form: FormData): Promise<void> {
+  await run(async (viewer) => setArchived(form, false, viewer));
+}
+
+export async function setDue(_prev: ActionState, form: FormData): Promise<ActionState> {
+  return run(async () => {
+    const id = readIdField(form, "task_id", true);
+    if (fail(id)) return { error: id.error, done: false };
+    const due = readDay(form, "due_date", "Termin", false);
+    if (fail(due)) return { error: due.error, done: false };
+    const updated = await sql("update tasks set due_date = $2, updated_at = now() where id = $1 returning id", [id, due || null]);
+    if (!updated.length) return { error: "Kart bulunamadı.", done: false };
+    return saved();
+  });
+}
+
+export async function createLabel(_prev: ActionState, form: FormData): Promise<ActionState> {
+  return run(async () => {
+    const projectId = readIdField(form, "project_id", true);
+    if (fail(projectId)) return { error: projectId.error, done: false };
+    const name = readRequired(form, "name", 40, "Etiket");
+    if (fail(name)) return { error: name.error, done: false };
+    const color = readChoice(form, "color", LABEL_COLORS, "Renk");
+    if (fail(color) || !color) return { error: "Renk geçersiz.", done: false };
+    const projects = await sql("select id from projects where id = $1", [projectId]);
+    if (!projects.length) return { error: "Proje bulunamadı.", done: false };
+    const taskId = readIdField(form, "task_id", false);
+    if (fail(taskId)) return { error: taskId.error, done: false };
+    if (taskId) {
+      const owned = await sql(
+        `select t.id from tasks t
+         join project_lists l on l.id = t.list_id
+         where t.id = $1 and l.project_id = $2`,
+        [taskId, projectId],
+      );
+      if (!owned.length) return { error: "Kart bu projede değil.", done: false };
+    }
+    const id = newId();
+    await sql("insert into labels (id, project_id, name, color) values ($1,$2,$3,$4)", [id, projectId, name, color]);
+    if (taskId) {
+      await sql("insert into task_labels (task_id, label_id) values ($1,$2) on conflict do nothing", [taskId, id]);
+    }
+    return saved();
+  });
+}
+
+export async function toggleLabel(form: FormData): Promise<void> {
+  await run(async () => {
+    const taskId = readIdField(form, "task_id", true);
+    const labelId = readIdField(form, "label_id", true);
+    if (fail(taskId)) return { error: taskId.error, done: false };
+    if (fail(labelId)) return { error: labelId.error, done: false };
+    const owned = await sql(
+      `select lb.id from labels lb
+       join project_lists l on l.project_id = lb.project_id
+       join tasks t on t.list_id = l.id
+       where t.id = $1 and lb.id = $2`,
+      [taskId, labelId],
+    );
+    if (!owned.length) return { error: "Etiket bu karta ait değil.", done: false };
+    const existing = await sql("select 1 as ok from task_labels where task_id = $1 and label_id = $2", [taskId, labelId]);
+    if (existing.length) {
+      await sql("delete from task_labels where task_id = $1 and label_id = $2", [taskId, labelId]);
+    } else {
+      await sql("insert into task_labels (task_id, label_id) values ($1,$2)", [taskId, labelId]);
+    }
+    return saved();
+  });
+}
+
+export async function addProjectMember(form: FormData): Promise<void> {
+  await run(async () => {
+    const projectId = readIdField(form, "project_id", true);
+    const personId = readIdField(form, "person_id", true);
+    if (fail(projectId)) return { error: projectId.error, done: false };
+    if (fail(personId)) return { error: personId.error, done: false };
+    const projects = await sql("select id from projects where id = $1", [projectId]);
+    if (!projects.length) return { error: "Proje bulunamadı.", done: false };
+    if (!(await exists("people", personId))) return { error: "Kişi bulunamadı.", done: false };
+    await sql(
+      "insert into project_members (project_id, person_id) values ($1,$2) on conflict do nothing",
+      [projectId, personId],
+    );
+    return saved();
+  });
 }

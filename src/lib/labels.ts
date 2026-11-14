@@ -43,6 +43,31 @@ export const BOARDS = [
   { id: "b_performance", label: "Performans" },
 ] as const;
 
+export const DEFAULT_LISTS = [
+  { name: "SEO", service: "seo" },
+  { name: "Web Tasarım", service: "software" },
+  { name: "Performans Pazarlama", service: "performance" },
+  { name: "Analiz", service: "" },
+] as const;
+
+export const LABEL_COLORS = ["copper", "pine", "ink", "clay", "moss", "gold", "rose", "sky"] as const;
+export type LabelColor = (typeof LABEL_COLORS)[number];
+
+export const LABEL_COLOR_CLASS: Record<LabelColor, string> = {
+  copper: "bg-copper",
+  pine: "bg-pine",
+  ink: "bg-[#24527a]",
+  clay: "bg-[#a15c12]",
+  moss: "bg-[#2f6d4f]",
+  gold: "bg-[#c9a227]",
+  rose: "bg-[#a33b4a]",
+  sky: "bg-[#3d7ea6]",
+};
+
+export function cardHref(id: string, projectId: string) {
+  return projectId ? `/projeler/${projectId}?kart=${id}` : `/gorevler/${id}`;
+}
+
 export const COMPANY_STATUSES = ["active", "paused", "ended"] as const;
 export const COMPANY_STATUS_LABEL: Record<(typeof COMPANY_STATUSES)[number], string> = {
   active: "Aktif",

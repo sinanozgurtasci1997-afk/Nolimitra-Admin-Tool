@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { addDays, contractPhase, daysUntil, istanbulStamp, monthBounds, shiftMonth } from "@/lib/dates";
 import { sql } from "@/lib/db";
 import type { ContractPhase } from "@/lib/dates";
+import { cardHref } from "@/lib/labels";
 
 type Row = Record<string, unknown>;
 
@@ -147,6 +148,9 @@ export type TaskRow = {
   campaignName: string;
   overdue: boolean;
   updatedAt: string;
+  listId: string;
+  projectId: string;
+  archived: boolean;
 };
 
 export type TaskEvent = { id: string; actor: string; body: string; at: string };
@@ -212,17 +216,20 @@ const taskSelect = `
   select
     t.id, t.title, t.description, t.company_id, t.brand_id, t.service, t.column_key, t.priority,
     t.assignee_id, t.reporter_id, t.due_date, t.contract_id, t.campaign_id, t.updated_at,
+    t.list_id, t.archived,
     coalesce(c.name, '') as company_name,
     coalesce(b.name, '') as brand_name,
     coalesce(a.name, '') as assignee_name,
     coalesce(r.name, '') as reporter_name,
-    coalesce(camp.name, '') as campaign_name
+    coalesce(camp.name, '') as campaign_name,
+    coalesce(pl.project_id, '') as project_id
   from tasks t
   left join companies c on c.id = t.company_id
   left join brands b on b.id = t.brand_id
   left join people a on a.id = t.assignee_id
   left join people r on r.id = t.reporter_id
   left join campaigns camp on camp.id = t.campaign_id
+  left join project_lists pl on pl.id = t.list_id
 `;
 
 function mapTask(row: Row, today: string): TaskRow {
@@ -249,6 +256,9 @@ function mapTask(row: Row, today: string): TaskRow {
     campaignName: str(row, "campaign_name"),
     overdue: Boolean(due) && column !== "done" && due < today,
     updatedAt: str(row, "updated_at"),
+    listId: str(row, "list_id"),
+    projectId: str(row, "project_id"),
+    archived: bool(row, "archived"),
   };
 }
 
@@ -717,6 +727,171 @@ export function newId(): string {
   return randomUUID();
 }
 
+export type ProjectSummary = {
+  id: string;
+  name: string;
+  companyId: string;
+  companyName: string;
+  brandId: string;
+  brandName: string;
+  listCount: number;
+  openCount: number;
+};
+
+export type ProjectLabel = { id: string; name: string; color: string };
+export type ProjectListRow = { id: string; name: string; service: string; sort: number };
+export type ProjectCard = {
+  id: string;
+  title: string;
+  description: string;
+  listId: string;
+  companyId: string;
+  companyName: string;
+  brandName: string;
+  service: string;
+  due: string;
+  overdue: boolean;
+  archived: boolean;
+  campaignId: string;
+  labels: ProjectLabel[];
+  members: { id: string; name: string }[];
+};
+
+export type ProjectDetail = {
+  id: string;
+  name: string;
+  companyId: string;
+  companyName: string;
+  brandId: string;
+  brandName: string;
+  lists: ProjectListRow[];
+  labels: ProjectLabel[];
+  members: { id: string; name: string }[];
+  cards: ProjectCard[];
+};
+
+export async function listProjects(companyId = ""): Promise<ProjectSummary[]> {
+  const rows = await sql<Row>(
+    `select p.*,
+      coalesce(c.name, '') as company_name,
+      coalesce(b.name, '') as brand_name,
+      (select count(*) from project_lists l where l.project_id = p.id) as list_count,
+      (select count(*) from tasks t
+        join project_lists l on l.id = t.list_id
+        where l.project_id = p.id and t.archived = false) as open_count
+     from projects p
+     left join companies c on c.id = p.company_id
+     left join brands b on b.id = p.brand_id
+     where ($1 = '' or p.company_id = $1)
+     order by p.created_at desc, p.name
+     limit 200`,
+    [companyId],
+  );
+  return rows.map((row) => ({
+    id: str(row, "id"),
+    name: str(row, "name"),
+    companyId: str(row, "company_id"),
+    companyName: str(row, "company_name"),
+    brandId: str(row, "brand_id"),
+    brandName: str(row, "brand_name"),
+    listCount: num(row, "list_count"),
+    openCount: num(row, "open_count"),
+  }));
+}
+
+export async function getProject(id: string, today: string): Promise<ProjectDetail | null> {
+  const rows = await sql<Row>(
+    `select p.*, coalesce(c.name, '') as company_name, coalesce(b.name, '') as brand_name
+     from projects p
+     left join companies c on c.id = p.company_id
+     left join brands b on b.id = p.brand_id
+     where p.id = $1`,
+    [id],
+  );
+  if (!rows[0]) return null;
+  const project = rows[0];
+  const lists = await sql<Row>(
+    "select * from project_lists where project_id = $1 order by sort_order, name",
+    [id],
+  );
+  const labels = await sql<Row>("select * from labels where project_id = $1 order by name", [id]);
+  const members = await sql<Row>(
+    `select p.id, p.name
+     from project_members pm
+     join people p on p.id = pm.person_id
+     where pm.project_id = $1
+     order by p.name`,
+    [id],
+  );
+  const tasks = await sql<Row>(`${taskSelect} where pl.project_id = $1 order by t.sort_order, t.title`, [id]);
+  const labelLinks = await sql<Row>(
+    `select tl.task_id, lb.id, lb.name, lb.color
+     from task_labels tl
+     join labels lb on lb.id = tl.label_id
+     where lb.project_id = $1`,
+    [id],
+  );
+  const cardMembers = await sql<Row>(
+    `select tm.task_id, p.id, p.name
+     from task_members tm
+     join tasks t on t.id = tm.task_id
+     join project_lists l on l.id = t.list_id
+     join people p on p.id = tm.person_id
+     where l.project_id = $1
+     order by p.name`,
+    [id],
+  );
+  const labelByTask = new Map<string, ProjectLabel[]>();
+  for (const row of labelLinks) {
+    const taskId = str(row, "task_id");
+    const list = labelByTask.get(taskId) ?? [];
+    list.push({ id: str(row, "id"), name: str(row, "name"), color: str(row, "color") });
+    labelByTask.set(taskId, list);
+  }
+  const peopleByTask = new Map<string, { id: string; name: string }[]>();
+  for (const row of cardMembers) {
+    const taskId = str(row, "task_id");
+    const list = peopleByTask.get(taskId) ?? [];
+    list.push({ id: str(row, "id"), name: str(row, "name") });
+    peopleByTask.set(taskId, list);
+  }
+  return {
+    id: str(project, "id"),
+    name: str(project, "name"),
+    companyId: str(project, "company_id"),
+    companyName: str(project, "company_name"),
+    brandId: str(project, "brand_id"),
+    brandName: str(project, "brand_name"),
+    lists: lists.map((row) => ({
+      id: str(row, "id"),
+      name: str(row, "name"),
+      service: str(row, "service"),
+      sort: num(row, "sort_order"),
+    })),
+    labels: labels.map((row) => ({ id: str(row, "id"), name: str(row, "name"), color: str(row, "color") })),
+    members: members.map((row) => ({ id: str(row, "id"), name: str(row, "name") })),
+    cards: tasks.map((row) => {
+      const task = mapTask(row, today);
+      return {
+        id: task.id,
+        title: task.title,
+        description: task.description,
+        listId: task.listId,
+        companyId: task.companyId,
+        companyName: task.companyName,
+        brandName: task.brandName,
+        service: task.service,
+        due: task.due,
+        overdue: task.overdue,
+        archived: task.archived,
+        campaignId: task.campaignId,
+        labels: labelByTask.get(task.id) ?? [],
+        members: peopleByTask.get(task.id) ?? [],
+      };
+    }),
+  };
+}
+
 export async function syncDesk(today: string) {
   const month = today.slice(0, 7);
   for (let index = 0; index < 3; index += 1) {
@@ -885,11 +1060,21 @@ export async function calendarMarks(period: string, today: string): Promise<Cale
   const { start, end } = monthBounds(period);
   const marks: CalendarMark[] = [];
   const tasks = await sql<Row>(
-    "select id, title, due_date from tasks where due_date >= $1 and due_date <= $2 order by due_date limit 200",
+    `select t.id, t.title, t.due_date, coalesce(pl.project_id, '') as project_id
+     from tasks t
+     left join project_lists pl on pl.id = t.list_id
+     where t.due_date >= $1 and t.due_date <= $2
+     order by t.due_date
+     limit 200`,
     [start, end],
   );
   for (const row of tasks) {
-    marks.push({ day: str(row, "due_date"), kind: "task", title: str(row, "title"), href: `/gorevler?kart=${str(row, "id")}` });
+    marks.push({
+      day: str(row, "due_date"),
+      kind: "task",
+      title: str(row, "title"),
+      href: cardHref(str(row, "id"), str(row, "project_id")),
+    });
   }
   const renewals = await sql<Row>(
     "select id, label, renews_on, company_id from credentials where coalesce(renews_on, '') >= $1 and renews_on <= $2",

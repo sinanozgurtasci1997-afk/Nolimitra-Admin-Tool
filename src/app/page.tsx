@@ -7,7 +7,7 @@ import { resolveActor } from "@/lib/access";
 import { withDesk } from "@/lib/gate";
 import { formatDay, formatMoney, first } from "@/lib/format";
 import { dueLabel, isPeriod, istanbulToday } from "@/lib/dates";
-import { SERVICE_LABEL, SERVICES } from "@/lib/labels";
+import { cardHref, SERVICE_LABEL, SERVICES } from "@/lib/labels";
 import {
   listContracts,
   listExpenses,
@@ -185,15 +185,15 @@ async function Dashboard({ searchParams }: { searchParams: Search }) {
         <section className="grid gap-3">
           <div className="flex items-center justify-between gap-3">
             <h2 className="font-heading text-2xl">Geciken işler</h2>
-            <Link href="/gorevler" className="text-sm underline">
-              Pano
+            <Link href="/projeler" className="text-sm underline">
+              Projeler
             </Link>
           </div>
           {overdue.length === 0 ? <EmptyState title="Gecikme yok" body="Termini geçmiş açık görev kalmadı." /> : null}
           <ul className="divide-y rounded-2xl border bg-card">
             {overdue.map((task) => (
               <li key={task.id}>
-                <Link href={`/gorevler/${task.id}`} className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-muted/60">
+                <Link href={cardHref(task.id, task.projectId)} className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-muted/60">
                   <span>
                     <span className="block font-medium">{task.title}</span>
                     <span className="text-sm text-muted-foreground">{task.assigneeName || "Atanmadı"}</span>

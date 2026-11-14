@@ -18,10 +18,10 @@ import {
 import { withDesk } from "@/lib/gate";
 import { formatDay, formatMoney } from "@/lib/format";
 import { dueLabel, istanbulToday } from "@/lib/dates";
-import { CREDENTIAL_KIND_LABEL, PHASE_LABEL } from "@/lib/labels";
+import { cardHref, CREDENTIAL_KIND_LABEL, PHASE_LABEL } from "@/lib/labels";
 import { isId } from "@/lib/validators";
 import { resolveActor } from "@/lib/access";
-import { getCompany, listPeople, outlookMonths } from "@/lib/queries";
+import { getCompany, listPeople, listProjects, outlookMonths } from "@/lib/queries";
 
 export const instant = false;
 export const metadata = { title: "Firma" };
@@ -44,12 +44,16 @@ async function CompanyPage({ params }: { params: Promise<{ id: string }> }) {
     const actor = await resolveActor(viewer);
     const company = await getCompany(id, today);
     if (!company) return null;
-    const [people, quarter] = await Promise.all([listPeople(today), outlookMonths(month, 3, id)]);
-    return { ...company, people, quarter, money: actor.money };
+    const [people, quarter, projects] = await Promise.all([
+      listPeople(today),
+      outlookMonths(month, 3, id),
+      listProjects(id),
+    ]);
+    return { ...company, people, quarter, projects, money: actor.money };
   });
   if (!result.viewer) return <Gate />;
   if (!result.data) notFound();
-  const { company, brands, contracts, credentials, tasks, campaigns, people, quarter, money } = result.data;
+  const { company, brands, contracts, credentials, tasks, campaigns, people, quarter, projects, money } = result.data;
   const openTasks = tasks.filter((task) => task.column !== "done");
   const choices = [{ id: company.id, name: company.name }];
   const brandChoices = brands.map((brand) => ({ id: brand.id, name: brand.name, companyId: company.id }));
@@ -64,6 +68,28 @@ async function CompanyPage({ params }: { params: Promise<{ id: string }> }) {
           {[company.sector, company.contactName, company.email].filter(Boolean).join(" · ")}
         </p>
       </div>
+      <section className="grid gap-3">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="font-heading text-2xl">Projeler</h2>
+          <Link href={`/projeler?firma=${company.id}`} className="text-sm underline">
+            Yeni proje
+          </Link>
+        </div>
+        {projects.length === 0 ? (
+          <p className="text-sm text-muted-foreground">Bu firmanın panosu yok. Ad yazınca listeler açılır.</p>
+        ) : (
+          <ul className="grid gap-2 sm:grid-cols-2">
+            {projects.map((project) => (
+              <li key={project.id}>
+                <Link href={`/projeler/${project.id}`} className="block rounded-2xl border bg-card px-4 py-3 hover:border-copper">
+                  <p className="font-medium">{project.name}</p>
+                  <p className="text-sm text-muted-foreground">{project.openCount} açık kart</p>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
       <section className="grid gap-3 sm:grid-cols-3">
         {["seo", "software", "performance"].map((service) => {
           const rows = contracts.filter((item) => item.service === service && item.status === "active");
@@ -195,7 +221,7 @@ async function CompanyPage({ params }: { params: Promise<{ id: string }> }) {
         <ul className="divide-y rounded-2xl border bg-card">
           {openTasks.map((task) => (
             <li key={task.id}>
-              <Link href={`/gorevler/${task.id}`} className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-muted/60">
+              <Link href={cardHref(task.id, task.projectId)} className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-muted/60">
                 <span>{task.title}</span>
                 <span className="text-sm text-muted-foreground">{task.assigneeName}</span>
               </Link>

@@ -7,7 +7,7 @@ import { CampaignDialog, TaskDialog } from "@/components/forms";
 import { withDesk } from "@/lib/gate";
 import { first, formatDay, formatMoney } from "@/lib/format";
 import { dueLabel, isPeriod, istanbulToday } from "@/lib/dates";
-import { isOneOf, SERVICE_LABEL, SERVICES, type Service } from "@/lib/labels";
+import { cardHref, isOneOf, SERVICE_LABEL, SERVICES, type Service } from "@/lib/labels";
 import { resolveActor } from "@/lib/access";
 import { listBrands, listCampaigns, listCompanies, listContracts, listPeople, listRevenue, listTasks } from "@/lib/queries";
 
@@ -116,7 +116,7 @@ async function LinePage({
         <ul className="divide-y rounded-2xl border bg-card">
           {open.map((task) => (
             <li key={task.id}>
-              <Link href={`/gorevler/${task.id}`} className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-muted/60">
+              <Link href={cardHref(task.id, task.projectId)} className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-muted/60">
                 <span>
                   <span className="block font-medium">{task.title}</span>
                   <span className="text-sm text-muted-foreground">{task.assigneeName || "Atanmadı"}</span>
