@@ -754,6 +754,7 @@ export type ProjectCard = {
   due: string;
   overdue: boolean;
   archived: boolean;
+  done: boolean;
   campaignId: string;
   campaignName: string;
   reporterName: string;
@@ -889,6 +890,7 @@ export async function getProject(id: string, today: string): Promise<ProjectDeta
         due: task.due,
         overdue: task.overdue,
         archived: task.archived,
+        done: task.column === "done" && !task.archived,
         campaignId: task.campaignId,
         campaignName: task.campaignName,
         reporterName: task.reporterName,
@@ -950,6 +952,28 @@ export type CardComment = {
   at: string;
 };
 export type CardMember = { taskId: string; personId: string; name: string };
+
+export type CardActivity = { id: string; taskId: string; actor: string; body: string; at: string };
+
+export async function listProjectActivity(projectId: string): Promise<CardActivity[]> {
+  const rows = await sql<Row>(
+    `select e.id, e.task_id, e.actor_name, e.body, e.created_at
+     from task_events e
+     join tasks t on t.id = e.task_id
+     join project_lists l on l.id = t.list_id
+     where l.project_id = $1
+     order by e.created_at desc
+     limit 200`,
+    [projectId],
+  );
+  return rows.map((row) => ({
+    id: str(row, "id"),
+    taskId: str(row, "task_id"),
+    actor: str(row, "actor_name"),
+    body: str(row, "body"),
+    at: istanbulStamp(row.created_at),
+  }));
+}
 
 export async function listChecks(projectId = ""): Promise<CheckItem[]> {
   const rows = await sql<Row>(

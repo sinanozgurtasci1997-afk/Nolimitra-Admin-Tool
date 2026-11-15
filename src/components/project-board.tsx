@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 import {
   addCheck,
   addComment,
@@ -8,13 +8,17 @@ import {
   addMember,
   addProjectMember,
   archiveCard,
+  archiveListCards,
   copyCard,
   createLabel,
-  moveCard,
+  deleteCheck,
+  orderList,
+  orderLists,
   quickAddCard,
   removeMember,
   renameList,
   restoreCard,
+  setCardDone,
   saveCardText,
   saveWorkRecord,
   setDue,
@@ -34,6 +38,7 @@ type List = { id: string; name: string };
 type Label = { id: string; name: string; color: string };
 type Check = { id: string; taskId: string; body: string; done: boolean };
 type Comment = { id: string; taskId: string; author: string; mentioned: string; body: string; at: string };
+type Activity = { id: string; taskId: string; actor: string; body: string; at: string };
 type Work = {
   id: string;
   name: string;
@@ -57,6 +62,7 @@ export type BoardCard = {
   due: string;
   overdue: boolean;
   archived: boolean;
+  done: boolean;
   campaignId: string;
   campaignName: string;
   reporterName: string;
@@ -73,6 +79,7 @@ type Snapshot = {
   checks: Check[];
   comments: Comment[];
   works: Work[];
+  activity: Activity[];
 };
 
 const MONTHS = ["Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara"];
@@ -87,6 +94,7 @@ export function ProjectBoard({
   checks,
   comments,
   works,
+  activity,
   today,
   initialCardId,
   self,
@@ -101,6 +109,7 @@ export function ProjectBoard({
   checks: Check[];
   comments: Comment[];
   works: Work[];
+  activity: Activity[];
   today: string;
   initialCardId: string;
   self: Person;
@@ -114,12 +123,16 @@ export function ProjectBoard({
     checks,
     comments,
     works,
+    activity,
   });
   const [openId, setOpenId] = useState<string | null>(initialCardId || null);
   const [analysis, setAnalysis] = useState(false);
   const [labelId, setLabelId] = useState("");
   const [personId, setPersonId] = useState("");
-  const [over, setOver] = useState("");
+  const [query, setQuery] = useState("");
+  const [dueFilter, setDueFilter] = useState<"" | "late" | "today" | "done">("");
+  const [dropAt, setDropAt] = useState<{ listId: string; beforeId: string } | null>(null);
+  const [listMenu, setListMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const [error, setError] = useState("");
   const [menu, setMenu] = useState<{ x: number; y: number; cardId: string } | null>(null);
   const [editingId, setEditingId] = useState("");
@@ -133,9 +146,14 @@ export function ProjectBoard({
   }, [menu]);
   const card = board.cards.find((item) => item.id === openId) ?? null;
   const openCards = board.cards.filter((item) => !item.archived);
+  const needle = query.trim().toLocaleLowerCase("tr");
   const visible = openCards.filter((item) => {
     if (labelId && !item.labels.some((label) => label.id === labelId)) return false;
     if (personId && !item.members.some((person) => person.id === personId)) return false;
+    if (needle && !`${item.title} ${item.description}`.toLocaleLowerCase("tr").includes(needle)) return false;
+    if (dueFilter === "late" && !item.overdue) return false;
+    if (dueFilter === "today" && item.due !== today) return false;
+    if (dueFilter === "done" && !item.done) return false;
     return true;
   });
   const archived = board.cards.filter((item) => item.archived);
@@ -160,6 +178,7 @@ export function ProjectBoard({
       due: "",
       overdue: false,
       archived: false,
+      done: false,
       campaignId: "",
       campaignName: "",
       reporterName: self.name,
@@ -179,16 +198,95 @@ export function ProjectBoard({
     });
   }
 
-  function move(id: string, listId: string) {
+  function place(id: string, listId: string, beforeId: string) {
+    const moving = board.cards.find((item) => item.id === id);
+    if (!moving || moving.archived || beforeId === id) return;
+    const previous = board;
+    const without = board.cards.filter((item) => item.id !== id);
+    const column = without.filter((item) => item.listId === listId && !item.archived);
+    const rest = without.filter((item) => !(item.listId === listId && !item.archived));
+    const index = beforeId ? column.findIndex((item) => item.id === beforeId) : column.length;
+    const nextColumn = [...column];
+    nextColumn.splice(index < 0 ? nextColumn.length : index, 0, { ...moving, listId });
+    setBoard({ ...board, cards: [...rest, ...nextColumn] });
+    setDropAt(null);
+    setError("");
+    void orderList(
+      quiet({
+        list_id: listId,
+        ids: nextColumn.map((item) => item.id).join(","),
+        moved_id: moving.listId === listId ? "" : id,
+      }),
+    ).then((result) => {
+      if (result.error) fail(result.error, previous);
+    });
+  }
+
+  function shiftList(listId: string, delta: number) {
+    const index = board.lists.findIndex((list) => list.id === listId);
+    const target = index + delta;
+    if (index < 0 || target < 0 || target >= board.lists.length) return;
+    const lists = [...board.lists];
+    const [item] = lists.splice(index, 1);
+    lists.splice(target, 0, item);
+    const previous = board;
+    setBoard({ ...board, lists });
+    setListMenu(null);
+    void orderLists(quiet({ project_id: projectId, ids: lists.map((list) => list.id).join(",") })).then((result) => {
+      if (result.error) fail(result.error, previous);
+    });
+  }
+
+  function sortList(listId: string) {
+    const column = board.cards.filter((item) => item.listId === listId && !item.archived);
+    if (!column.length) {
+      setListMenu(null);
+      return;
+    }
+    const ranked = [...column].sort((a, b) => {
+      if (a.done !== b.done) return a.done ? 1 : -1;
+      if (!a.due && !b.due) return a.title.localeCompare(b.title, "tr");
+      if (!a.due) return 1;
+      if (!b.due) return -1;
+      return a.due.localeCompare(b.due);
+    });
+    const rest = board.cards.filter((item) => !(item.listId === listId && !item.archived));
+    const previous = board;
+    setBoard({ ...board, cards: [...rest, ...ranked] });
+    setListMenu(null);
+    void orderList(quiet({ list_id: listId, ids: ranked.map((item) => item.id).join(","), moved_id: "" })).then((result) => {
+      if (result.error) fail(result.error, previous);
+    });
+  }
+
+  function archiveList(listId: string) {
+    const previous = board;
+    setBoard({
+      ...board,
+      cards: board.cards.map((item) => (item.listId === listId && !item.archived ? { ...item, archived: true, done: false, overdue: false } : item)),
+    });
+    setListMenu(null);
+    void archiveListCards(quiet({ list_id: listId })).then((result) => {
+      if (result.error) fail(result.error, previous);
+    });
+  }
+
+  function toggleDone(id: string) {
     const current = board.cards.find((item) => item.id === id);
-    if (!current || current.listId === listId || current.archived) return;
+    if (!current || current.archived) return;
+    const done = !current.done;
     const previous = board;
     setBoard((snapshot) => ({
       ...snapshot,
-      cards: snapshot.cards.map((item) => (item.id === id ? { ...item, listId } : item)),
+      cards: snapshot.cards.map((item) =>
+        item.id === id ? { ...item, done, overdue: done ? false : Boolean(item.due) && item.due < today } : item,
+      ),
+      activity: [
+        { id: crypto.randomUUID(), taskId: id, actor: self.name || "Siz", body: done ? "Tamamlandı." : "Yeniden açıldı.", at: "şimdi" },
+        ...snapshot.activity,
+      ],
     }));
-    setError("");
-    void moveCard(id, listId).then((result) => {
+    void setCardDone(quiet({ id, done: done ? "1" : "0" })).then((result) => {
       if (result.error) fail(result.error, previous);
     });
   }
@@ -244,8 +342,32 @@ export function ProjectBoard({
   return (
     <div className="grid gap-3">
       <div className="flex gap-2 overflow-x-auto pb-1">
-        <FilterChip pressed={!labelId && !personId} onClick={() => { setLabelId(""); setPersonId(""); }}>
+        <input
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Kart ara"
+          aria-label="Kart ara"
+          className="h-8 w-36 shrink-0 rounded-full border bg-card px-3 text-sm outline-none"
+        />
+        <FilterChip
+          pressed={!labelId && !personId && !dueFilter && !query}
+          onClick={() => {
+            setLabelId("");
+            setPersonId("");
+            setDueFilter("");
+            setQuery("");
+          }}
+        >
           Tümü · {openCards.length}
+        </FilterChip>
+        <FilterChip pressed={dueFilter === "late"} onClick={() => setDueFilter((current) => (current === "late" ? "" : "late"))}>
+          Geciken
+        </FilterChip>
+        <FilterChip pressed={dueFilter === "today"} onClick={() => setDueFilter((current) => (current === "today" ? "" : "today"))}>
+          Bugün
+        </FilterChip>
+        <FilterChip pressed={dueFilter === "done"} onClick={() => setDueFilter((current) => (current === "done" ? "" : "done"))}>
+          Biten
         </FilterChip>
         {board.labels.map((label) => (
           <FilterChip key={label.id} pressed={labelId === label.id} onClick={() => setLabelId((current) => (current === label.id ? "" : label.id))}>
@@ -278,21 +400,35 @@ export function ProjectBoard({
           return (
             <section
               key={list.id}
-              className={cn("flex w-72 shrink-0 flex-col rounded-2xl bg-muted/70", over === list.id && "ring-2 ring-copper")}
+              className={cn(
+                "flex w-72 shrink-0 flex-col rounded-2xl bg-muted/70",
+                dropAt?.listId === list.id && dropAt.beforeId === "" && "ring-2 ring-copper",
+              )}
               onDragOver={(event) => {
                 event.preventDefault();
-                setOver(list.id);
+                setDropAt({ listId: list.id, beforeId: "" });
               }}
               onDrop={(event) => {
                 event.preventDefault();
-                setOver("");
                 const id = event.dataTransfer.getData("text/plain");
-                if (id) move(id, list.id);
+                setDropAt(null);
+                if (id) place(id, list.id, "");
               }}
             >
               <header className="flex items-center gap-2 px-3 pt-3">
                 <ListName id={list.id} name={list.name} onRename={rename} />
                 <span className="text-xs tabular-nums text-muted-foreground">{column.length}</span>
+                <button
+                  type="button"
+                  aria-label="Liste işlemleri"
+                  className="rounded-md px-1 text-sm text-muted-foreground"
+                  onClick={(event) => {
+                    const rect = event.currentTarget.getBoundingClientRect();
+                    setListMenu({ id: list.id, x: rect.left, y: rect.bottom + 4 });
+                  }}
+                >
+                  ···
+                </button>
               </header>
               <div className="grid gap-2 p-2">
                 {column.map((item) => (
@@ -320,6 +456,20 @@ export function ProjectBoard({
                       });
                     }}
                     onMenu={(x, y) => setMenu({ x, y, cardId: item.id })}
+                    onToggleDone={() => toggleDone(item.id)}
+                    dropping={dropAt?.listId === list.id && dropAt.beforeId === item.id}
+                    onDragOverCard={(event) => {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      setDropAt({ listId: list.id, beforeId: item.id });
+                    }}
+                    onDropCard={(event) => {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      const id = event.dataTransfer.getData("text/plain");
+                      setDropAt(null);
+                      if (id) place(id, list.id, item.id);
+                    }}
                   />
                 ))}
               </div>
@@ -329,6 +479,17 @@ export function ProjectBoard({
         })}
         <ListComposer onAdd={createList} />
       </div>
+      {listMenu ? (
+        <ListMenu
+          x={listMenu.x}
+          y={listMenu.y}
+          onClose={() => setListMenu(null)}
+          onSort={() => sortList(listMenu.id)}
+          onArchive={() => archiveList(listMenu.id)}
+          onLeft={() => shiftList(listMenu.id, -1)}
+          onRight={() => shiftList(listMenu.id, 1)}
+        />
+      ) : null}
       {menu ? (
         <CardMenu
           x={menu.x}
@@ -345,7 +506,7 @@ export function ProjectBoard({
             setMenu(null);
           }}
           onMove={(listId) => {
-            move(menu.cardId, listId);
+            place(menu.cardId, listId, "");
             setMenu(null);
           }}
           onCopy={() => duplicate(menu.cardId)}
@@ -399,6 +560,7 @@ export function ProjectBoard({
             checks={board.checks.filter((item) => item.taskId === card.id)}
             comments={board.comments.filter((item) => item.taskId === card.id)}
             work={board.works.find((item) => item.id === card.campaignId)}
+            activity={board.activity.filter((item) => item.taskId === card.id)}
             today={today}
             onText={(title, description) => {
               const previous = board;
@@ -409,7 +571,16 @@ export function ProjectBoard({
             }}
             onDue={(due) => {
               const previous = board;
-              patchCard(card.id, (item) => ({ ...item, due, overdue: Boolean(due) && due < today && !item.archived }));
+              setBoard((snapshot) => ({
+                ...snapshot,
+                cards: snapshot.cards.map((item) =>
+                  item.id === card.id ? { ...item, due, overdue: Boolean(due) && due < today && !item.archived } : item,
+                ),
+                activity: [
+                  { id: crypto.randomUUID(), taskId: card.id, actor: self.name || "Siz", body: due ? `Termin: ${due}.` : "Termin kalktı.", at: "şimdi" },
+                  ...snapshot.activity,
+                ],
+              }));
               void setDue(idleState, quiet({ task_id: card.id, due_date: due })).then((result) => {
                 if (result.error) fail(result.error, previous);
               });
@@ -464,6 +635,41 @@ export function ProjectBoard({
                 checks: snapshot.checks.map((item) => (item.id === id ? { ...item, done: !item.done } : item)),
               }));
               void toggleCheck(quiet({ id })).then((result) => {
+                if (result.error) fail(result.error, previous);
+              });
+            }}
+            onConvertCheck={(check) => {
+              const previous = board;
+              const id = crypto.randomUUID();
+              const next: BoardCard = {
+                id,
+                title: check.body,
+                description: "",
+                listId: card.listId,
+                companyId: card.companyId,
+                companyName: card.companyName,
+                brandName: card.brandName,
+                service: card.service,
+                due: "",
+                overdue: false,
+                archived: false,
+                done: false,
+                campaignId: "",
+                campaignName: "",
+                reporterName: self.name,
+                openedAt: "şimdi",
+                labels: [],
+                members: self.id ? [self] : [],
+              };
+              setBoard((snapshot) => ({
+                ...snapshot,
+                checks: snapshot.checks.filter((item) => item.id !== check.id),
+                cards: [...snapshot.cards, next],
+              }));
+              void deleteCheck(quiet({ id: check.id })).then((result) => {
+                if (result.error) fail(result.error, previous);
+              });
+              void quickAddCard(quiet({ id, list_id: card.listId, title: check.body })).then((result) => {
                 if (result.error) fail(result.error, previous);
               });
             }}
@@ -557,10 +763,14 @@ function CardFace({
   work,
   today,
   editing,
+  dropping,
   onOpen,
   onEdit,
   onRename,
   onMenu,
+  onToggleDone,
+  onDragOverCard,
+  onDropCard,
 }: {
   card: BoardCard;
   checks: Check[];
@@ -568,10 +778,14 @@ function CardFace({
   work?: Work;
   today: string;
   editing: boolean;
+  dropping: boolean;
   onOpen: () => void;
   onEdit: () => void;
   onRename: (title: string) => void;
   onMenu: (x: number, y: number) => void;
+  onToggleDone: () => void;
+  onDragOverCard: (event: DragEvent) => void;
+  onDropCard: (event: DragEvent) => void;
 }) {
   const mine = checks.filter((item) => item.taskId === card.id);
   const done = mine.filter((item) => item.done).length;
@@ -585,7 +799,13 @@ function CardFace({
         event.preventDefault();
         onMenu(event.clientX, event.clientY);
       }}
-      className="group relative cursor-grab overflow-hidden rounded-xl border bg-card shadow-sm active:cursor-grabbing"
+      onDragOver={onDragOverCard}
+      onDrop={onDropCard}
+      className={cn(
+        "group relative cursor-grab overflow-hidden rounded-xl border bg-card shadow-sm active:cursor-grabbing",
+        dropping && "ring-2 ring-copper",
+        card.done && "opacity-70",
+      )}
     >
       {card.labels[0] ? <div className={cn("h-2", swatch(card.labels[0].color))} /> : null}
       <button
@@ -641,9 +861,21 @@ function CardFace({
             />
           </form>
         ) : (
-          <button type="button" className="text-left text-sm font-medium leading-5" onClick={onOpen}>
-            {card.title}
-          </button>
+          <div className="flex items-start gap-2">
+            <button
+              type="button"
+              aria-label={card.done ? "Yeniden aç" : "Tamamla"}
+              onMouseDown={(event) => event.stopPropagation()}
+              onClick={(event) => {
+                event.stopPropagation();
+                onToggleDone();
+              }}
+              className={cn("mt-0.5 size-4 shrink-0 rounded-full border", card.done ? "border-emerald-700 bg-emerald-700" : "border-muted-foreground/50")}
+            />
+            <button type="button" className={cn("text-left text-sm font-medium leading-5", card.done && "line-through")} onClick={onOpen}>
+              {card.title}
+            </button>
+          </div>
         )}
         {card.description ? <p className="line-clamp-2 text-xs leading-4 text-muted-foreground">{card.description}</p> : null}
         <div className="flex flex-wrap items-center gap-1 text-[11px]">
@@ -653,7 +885,13 @@ function CardFace({
               title={dueLabel(today, card.due)}
               className={cn(
                 "rounded px-1.5 py-0.5 font-medium",
-                card.overdue ? "bg-destructive/15 text-destructive" : card.due === today ? "bg-copper/15 text-copper" : "bg-muted text-muted-foreground",
+                card.done
+                  ? "bg-emerald-700/15 text-emerald-800"
+                  : card.overdue
+                    ? "bg-destructive/15 text-destructive"
+                    : card.due === today
+                      ? "bg-copper/15 text-copper"
+                      : "bg-muted text-muted-foreground",
               )}
             >
               {shortDay(card.due)}
@@ -691,6 +929,7 @@ function CardBody({
   checks,
   comments,
   work,
+  activity,
   today,
   onText,
   onDue,
@@ -699,6 +938,7 @@ function CardBody({
   onToggleMember,
   onToggleCheck,
   onAddCheck,
+  onConvertCheck,
   onComment,
   onArchive,
   onWork,
@@ -710,6 +950,7 @@ function CardBody({
   checks: Check[];
   comments: Comment[];
   work?: Work;
+  activity: Activity[];
   today: string;
   onText: (title: string, description: string) => void;
   onDue: (due: string) => void;
@@ -718,6 +959,7 @@ function CardBody({
   onToggleMember: (person: Person) => void;
   onToggleCheck: (id: string) => void;
   onAddCheck: (body: string) => void;
+  onConvertCheck: (check: Check) => void;
   onComment: (body: string, mentioned: Person[]) => void;
   onArchive: () => void;
   onWork: (fields: Omit<Work, "id">) => Promise<void>;
@@ -726,6 +968,7 @@ function CardBody({
   const [title, setTitle] = useState(card.title);
   const [description, setDescription] = useState(card.description);
   const [pane, setPane] = useState<"members" | "labels" | "date" | "check" | "work" | "">("");
+  const [hideChecked, setHideChecked] = useState(false);
   const [labelName, setLabelName] = useState("");
   const [color, setColor] = useState<string>("copper");
   const [checkBody, setCheckBody] = useState("");
@@ -887,7 +1130,14 @@ function CardBody({
       <section className="grid gap-2">
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-semibold">Kontrol</h3>
-          <span className="text-xs text-muted-foreground">{checks.length ? `${done}/${checks.length}` : ""}</span>
+          <div className="flex items-center gap-2">
+            {done > 0 ? (
+              <button type="button" className="text-xs text-muted-foreground underline" onClick={() => setHideChecked((value) => !value)}>
+                {hideChecked ? "Tamamlananı göster" : "Tamamlananı gizle"}
+              </button>
+            ) : null}
+            <span className="text-xs text-muted-foreground">{checks.length ? `${done}/${checks.length}` : ""}</span>
+          </div>
         </div>
         {checks.length > 0 ? (
           <div className="h-1.5 overflow-hidden rounded-full bg-muted">
@@ -895,10 +1145,13 @@ function CardBody({
           </div>
         ) : null}
         <ul className="grid gap-1">
-          {checks.map((item) => (
-            <li key={item.id}>
+          {checks.filter((item) => !(hideChecked && item.done)).map((item) => (
+            <li key={item.id} className="group/item flex items-start justify-between gap-2">
               <button type="button" className={item.done ? "text-left text-sm text-muted-foreground line-through" : "text-left text-sm"} onClick={() => onToggleCheck(item.id)}>
                 {item.done ? "✓" : "○"} {item.body}
+              </button>
+              <button type="button" className="shrink-0 text-[11px] text-muted-foreground opacity-0 group-hover/item:opacity-100" onClick={() => onConvertCheck(item)}>
+                Karta çevir
               </button>
             </li>
           ))}
@@ -934,6 +1187,18 @@ function CardBody({
         </ul>
         <MentionBox people={people} onSubmit={onComment} />
       </section>
+      {activity.length > 0 ? (
+        <section className="grid gap-1">
+          <h3 className="text-sm font-semibold">Hareket</h3>
+          <ul className="grid gap-1">
+            {activity.slice(0, 12).map((item) => (
+              <li key={item.id} className="text-xs text-muted-foreground">
+                <span className="text-foreground">{item.actor || "Ekip"}</span> {item.body} · {item.at}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
     </div>
   );
 }
@@ -1133,6 +1398,36 @@ function CommentBody({ body, people }: { body: string; people: Person[] }) {
     rest = rest.slice(hit + token.length);
   }
   return <p className="whitespace-pre-wrap">{nodes}</p>;
+}
+
+function ListMenu({
+  x,
+  y,
+  onClose,
+  onSort,
+  onArchive,
+  onLeft,
+  onRight,
+}: {
+  x: number;
+  y: number;
+  onClose: () => void;
+  onSort: () => void;
+  onArchive: () => void;
+  onLeft: () => void;
+  onRight: () => void;
+}) {
+  return (
+    <>
+      <button type="button" className="fixed inset-0 z-50 cursor-default" aria-label="Menüyü kapat" onClick={onClose} />
+      <div className="fixed z-50 w-52 rounded-xl border bg-card p-1 shadow-xl" style={{ left: x, top: y }}>
+        <MenuItem onClick={onSort}>Tarihe göre sırala</MenuItem>
+        <MenuItem onClick={onLeft}>Sola al</MenuItem>
+        <MenuItem onClick={onRight}>Sağa al</MenuItem>
+        <MenuItem onClick={onArchive}>Listedeki kartları arşivle</MenuItem>
+      </div>
+    </>
+  );
 }
 
 function CardMenu({

@@ -9,7 +9,7 @@ import { withDesk } from "@/lib/gate";
 import { first } from "@/lib/format";
 import { istanbulToday } from "@/lib/dates";
 import { isId } from "@/lib/validators";
-import { getProject, listCampaigns, listChecks, listComments, listPeople } from "@/lib/queries";
+import { getProject, listCampaigns, listChecks, listComments, listPeople, listProjectActivity } from "@/lib/queries";
 
 export const instant = false;
 export const metadata = { title: "Proje" };
@@ -35,17 +35,18 @@ async function BoardPage({ params, searchParams }: { params: Promise<{ id: strin
     const project = await getProject(id, today);
     if (!project) return null;
     const actor = await resolveActor(viewer);
-    const [people, checks, comments, campaigns] = await Promise.all([
+    const [people, checks, comments, campaigns, activity] = await Promise.all([
       listPeople(today),
       listChecks(project.id),
       listComments(project.id),
       listCampaigns(project.companyId ? { companyId: project.companyId } : {}),
+      listProjectActivity(project.id),
     ]);
-    return { project, people, checks, comments, campaigns, self: { id: actor.personId ?? "", name: actor.name } };
+    return { project, people, checks, comments, campaigns, activity, self: { id: actor.personId ?? "", name: actor.name } };
   });
   if (!result.viewer) return <Gate />;
   if (!result.data) notFound();
-  const { project, people, checks, comments, campaigns, self } = result.data;
+  const { project, people, checks, comments, campaigns, activity, self } = result.data;
   return (
     <div className="grid gap-4">
       <div>
@@ -84,6 +85,7 @@ async function BoardPage({ params, searchParams }: { params: Promise<{ id: strin
           resultLabel: item.resultLabel,
           resultValue: item.resultValue,
         }))}
+        activity={activity}
         today={today}
         initialCardId={kart}
         self={self}
