@@ -1395,3 +1395,34 @@ export async function addProjectMember(form: FormData): Promise<ActionState> {
     return finish(form);
   });
 }
+
+export async function setCheckAssignee(form: FormData): Promise<ActionState> {
+  return run(async () => {
+    const id = readIdField(form, "id", true);
+    if (fail(id)) return { error: id.error, done: false };
+    const personId = readIdField(form, "person_id", false);
+    if (fail(personId)) return { error: personId.error, done: false };
+    if (personId && !(await exists("people", personId))) return { error: "Kişi bulunamadı.", done: false };
+    const updated = await sql("update checklist_items set assignee_id = $2 where id = $1 returning id", [id, personId || null]);
+    if (!updated.length) return { error: "Madde bulunamadı.", done: false };
+    return finish(form);
+  });
+}
+
+export async function addCheckNote(form: FormData): Promise<ActionState> {
+  return run(async (viewer) => {
+    const actor = await resolveActor(viewer);
+    const itemId = readIdField(form, "item_id", true);
+    if (fail(itemId)) return { error: itemId.error, done: false };
+    const body = readRequired(form, "body", 400, "Cevap");
+    if (fail(body)) return { error: body.error, done: false };
+    const items = await sql("select id from checklist_items where id = $1", [itemId]);
+    if (!items.length) return { error: "Madde bulunamadı.", done: false };
+    const id = chosenId(form);
+    await sql(
+      "insert into checklist_notes (id, item_id, author_id, body) values ($1,$2,$3,$4) on conflict (id) do nothing",
+      [id, itemId, actor.personId, body],
+    );
+    return finish(form, { id });
+  });
+}

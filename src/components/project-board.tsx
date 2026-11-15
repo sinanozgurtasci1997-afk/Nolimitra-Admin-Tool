@@ -11,6 +11,7 @@ import {
   archiveListCards,
   copyCard,
   createLabel,
+  addCheckNote,
   deleteCheck,
   orderList,
   orderLists,
@@ -19,6 +20,7 @@ import {
   renameList,
   restoreCard,
   setCardDone,
+  setCheckAssignee,
   saveCardText,
   saveWorkRecord,
   setDue,
@@ -36,7 +38,8 @@ import { cn } from "@/lib/utils";
 type Person = { id: string; name: string };
 type List = { id: string; name: string };
 type Label = { id: string; name: string; color: string };
-type Check = { id: string; taskId: string; body: string; done: boolean };
+type Check = { id: string; taskId: string; body: string; done: boolean; assigneeId: string; assigneeName: string };
+type CheckNote = { id: string; itemId: string; author: string; body: string; at: string };
 type Comment = { id: string; taskId: string; author: string; mentioned: string; body: string; at: string };
 type Activity = { id: string; taskId: string; actor: string; body: string; at: string };
 type Work = {
@@ -77,6 +80,7 @@ type Snapshot = {
   members: Person[];
   cards: BoardCard[];
   checks: Check[];
+  notes: CheckNote[];
   comments: Comment[];
   works: Work[];
   activity: Activity[];
@@ -92,6 +96,7 @@ export function ProjectBoard({
   people,
   cards,
   checks,
+  notes,
   comments,
   works,
   activity,
@@ -107,6 +112,7 @@ export function ProjectBoard({
   people: Person[];
   cards: BoardCard[];
   checks: Check[];
+  notes: CheckNote[];
   comments: Comment[];
   works: Work[];
   activity: Activity[];
@@ -121,6 +127,7 @@ export function ProjectBoard({
     members: projectMembers,
     cards,
     checks,
+    notes,
     comments,
     works,
     activity,
@@ -133,23 +140,54 @@ export function ProjectBoard({
   const [dueFilter, setDueFilter] = useState<"" | "late" | "today" | "done">("");
   const [dropAt, setDropAt] = useState<{ listId: string; beforeId: string } | null>(null);
   const [listMenu, setListMenu] = useState<{ id: string; x: number; y: number } | null>(null);
+  const [hoverId, setHoverId] = useState("");
+  const [compose, setCompose] = useState({ listId: "", n: 0 });
+  const [dateAsk, setDateAsk] = useState(0);
   const [error, setError] = useState("");
   const [menu, setMenu] = useState<{ x: number; y: number; cardId: string } | null>(null);
   const [editingId, setEditingId] = useState("");
   useEffect(() => {
-    if (!menu) return;
+    function typing(target: EventTarget | null) {
+      return target instanceof HTMLElement && Boolean(target.closest("input, textarea, select"));
+    }
     function onKey(event: KeyboardEvent) {
-      if (event.key === "Escape") setMenu(null);
+      if (event.key === "Escape") {
+        if (typing(event.target)) return;
+        setMenu(null);
+        setListMenu(null);
+        setEditingId("");
+        setOpenId(null);
+        return;
+      }
+      if (typing(event.target) || event.metaKey || event.ctrlKey || event.altKey) return;
+      const id = hoverId || openId;
+      const current = board.cards.find((item) => item.id === id);
+      if (!current || current.archived) return;
+      if (event.key === "e") {
+        event.preventDefault();
+        setEditingId(current.id);
+      } else if (event.key === "d") {
+        event.preventDefault();
+        setOpenId(current.id);
+        setDateAsk((value) => value + 1);
+      } else if (event.key === "c") {
+        event.preventDefault();
+        setCompose((value) => ({ listId: current.listId, n: value.n + 1 }));
+      }
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [menu]);
+  }, [board.cards, hoverId, openId]);
   const card = board.cards.find((item) => item.id === openId) ?? null;
   const openCards = board.cards.filter((item) => !item.archived);
   const needle = query.trim().toLocaleLowerCase("tr");
   const visible = openCards.filter((item) => {
     if (labelId && !item.labels.some((label) => label.id === labelId)) return false;
-    if (personId && !item.members.some((person) => person.id === personId)) return false;
+    if (personId) {
+      const member = item.members.some((person) => person.id === personId);
+      const ownsItem = board.checks.some((check) => check.taskId === item.id && check.assigneeId === personId && !check.done);
+      if (!member && !ownsItem) return false;
+    }
     if (needle && !`${item.title} ${item.description}`.toLocaleLowerCase("tr").includes(needle)) return false;
     if (dueFilter === "late" && !item.overdue) return false;
     if (dueFilter === "today" && item.due !== today) return false;
@@ -375,12 +413,12 @@ export function ProjectBoard({
             {label.name}
           </FilterChip>
         ))}
-        {board.members.map((person) => (
-          <FilterChip key={person.id} pressed={personId === person.id} onClick={() => setPersonId((current) => (current === person.id ? "" : person.id))}>
-            <Avatar name={person.name} />
-            {person.name.split(" ")[0]}
-          </FilterChip>
-        ))}
+        <PeopleFilter
+          people={people}
+          checks={board.checks}
+          selected={personId}
+          onSelect={setPersonId}
+        />
         <button
           type="button"
           aria-pressed={analysis}
@@ -457,6 +495,7 @@ export function ProjectBoard({
                     }}
                     onMenu={(x, y) => setMenu({ x, y, cardId: item.id })}
                     onToggleDone={() => toggleDone(item.id)}
+                    onHover={() => setHoverId(item.id)}
                     dropping={dropAt?.listId === list.id && dropAt.beforeId === item.id}
                     onDragOverCard={(event) => {
                       event.preventDefault();
@@ -473,7 +512,7 @@ export function ProjectBoard({
                   />
                 ))}
               </div>
-              <Composer onAdd={(title) => addCard(list.id, title)} />
+              <Composer openToken={compose.listId === list.id ? compose.n : 0} onAdd={(title) => addCard(list.id, title)} />
             </section>
           );
         })}
@@ -510,6 +549,17 @@ export function ProjectBoard({
             setMenu(null);
           }}
           onCopy={() => duplicate(menu.cardId)}
+          onDate={() => {
+            setOpenId(menu.cardId);
+            setDateAsk((value) => value + 1);
+            setMenu(null);
+          }}
+          onAdd={() => {
+            const current = board.cards.find((item) => item.id === menu.cardId);
+            if (!current) return;
+            setCompose((value) => ({ listId: current.listId, n: value.n + 1 }));
+            setMenu(null);
+          }}
           onArchive={() => {
             const target = board.cards.find((item) => item.id === menu.cardId);
             if (!target) return;
@@ -561,6 +611,9 @@ export function ProjectBoard({
             comments={board.comments.filter((item) => item.taskId === card.id)}
             work={board.works.find((item) => item.id === card.campaignId)}
             activity={board.activity.filter((item) => item.taskId === card.id)}
+            notes={board.notes}
+            self={self}
+            dateAsk={dateAsk}
             today={today}
             onText={(title, description) => {
               const previous = board;
@@ -673,10 +726,36 @@ export function ProjectBoard({
                 if (result.error) fail(result.error, previous);
               });
             }}
+            onAssignCheck={(id, person) => {
+              const previous = board;
+              setBoard((snapshot) => ({
+                ...snapshot,
+                checks: snapshot.checks.map((item) =>
+                  item.id === id ? { ...item, assigneeId: person?.id ?? "", assigneeName: person?.name ?? "" } : item,
+                ),
+              }));
+              void setCheckAssignee(quiet({ id, person_id: person?.id ?? "" })).then((result) => {
+                if (result.error) fail(result.error, previous);
+              });
+            }}
+            onCheckNote={(itemId, body) => {
+              const id = crypto.randomUUID();
+              const previous = board;
+              setBoard((snapshot) => ({
+                ...snapshot,
+                notes: [...snapshot.notes, { id, itemId, author: self.name || "Siz", body, at: "şimdi" }],
+              }));
+              void addCheckNote(quiet({ id, item_id: itemId, body })).then((result) => {
+                if (result.error) fail(result.error, previous);
+              });
+            }}
             onAddCheck={(body) => {
               const id = crypto.randomUUID();
               const previous = board;
-              setBoard((snapshot) => ({ ...snapshot, checks: [...snapshot.checks, { id, taskId: card.id, body, done: false }] }));
+              setBoard((snapshot) => ({
+                ...snapshot,
+                checks: [...snapshot.checks, { id, taskId: card.id, body, done: false, assigneeId: "", assigneeName: "" }],
+              }));
               void addCheck(idleState, quiet({ id, task_id: card.id, body })).then((result) => {
                 if (result.error) fail(result.error, previous);
               });
@@ -769,6 +848,7 @@ function CardFace({
   onRename,
   onMenu,
   onToggleDone,
+  onHover,
   onDragOverCard,
   onDropCard,
 }: {
@@ -784,11 +864,13 @@ function CardFace({
   onRename: (title: string) => void;
   onMenu: (x: number, y: number) => void;
   onToggleDone: () => void;
+  onHover: () => void;
   onDragOverCard: (event: DragEvent) => void;
   onDropCard: (event: DragEvent) => void;
 }) {
   const mine = checks.filter((item) => item.taskId === card.id);
   const done = mine.filter((item) => item.done).length;
+  const owners = [...new Map(mine.filter((item) => item.assigneeId).map((item) => [item.assigneeId, item.assigneeName])).entries()];
   const notes = comments.filter((item) => item.taskId === card.id).length;
   const [draft, setDraft] = useState(card.title);
   return (
@@ -799,6 +881,7 @@ function CardFace({
         event.preventDefault();
         onMenu(event.clientX, event.clientY);
       }}
+      onMouseEnter={onHover}
       onDragOver={onDragOverCard}
       onDrop={onDropCard}
       className={cn(
@@ -898,8 +981,11 @@ function CardFace({
             </span>
           ) : null}
           {mine.length > 0 ? (
-            <span className={cn("rounded px-1.5 py-0.5", done === mine.length ? "bg-emerald-700/10 text-emerald-800" : "bg-muted text-muted-foreground")}>
-              {done}/{mine.length} madde
+            <span className={cn("inline-flex items-center gap-1 rounded px-1.5 py-0.5", done === mine.length ? "bg-emerald-700/10 text-emerald-800" : "bg-muted text-muted-foreground")}>
+              {done}/{mine.length}
+              {owners.slice(0, 3).map(([id, name]) => (
+                <Avatar key={id} name={name} title={name} />
+              ))}
             </span>
           ) : null}
           {notes > 0 ? <span className="rounded bg-muted px-1.5 py-0.5 text-muted-foreground">{notes} not</span> : null}
@@ -930,6 +1016,9 @@ function CardBody({
   comments,
   work,
   activity,
+  notes,
+  self,
+  dateAsk,
   today,
   onText,
   onDue,
@@ -939,6 +1028,8 @@ function CardBody({
   onToggleCheck,
   onAddCheck,
   onConvertCheck,
+  onAssignCheck,
+  onCheckNote,
   onComment,
   onArchive,
   onWork,
@@ -951,6 +1042,9 @@ function CardBody({
   comments: Comment[];
   work?: Work;
   activity: Activity[];
+  notes: CheckNote[];
+  self: Person;
+  dateAsk: number;
   today: string;
   onText: (title: string, description: string) => void;
   onDue: (due: string) => void;
@@ -960,6 +1054,8 @@ function CardBody({
   onToggleCheck: (id: string) => void;
   onAddCheck: (body: string) => void;
   onConvertCheck: (check: Check) => void;
+  onAssignCheck: (id: string, person: Person | null) => void;
+  onCheckNote: (itemId: string, body: string) => void;
   onComment: (body: string, mentioned: Person[]) => void;
   onArchive: () => void;
   onWork: (fields: Omit<Work, "id">) => Promise<void>;
@@ -968,6 +1064,11 @@ function CardBody({
   const [title, setTitle] = useState(card.title);
   const [description, setDescription] = useState(card.description);
   const [pane, setPane] = useState<"members" | "labels" | "date" | "check" | "work" | "">("");
+  const [seenAsk, setSeenAsk] = useState(dateAsk);
+  if (dateAsk !== seenAsk) {
+    setSeenAsk(dateAsk);
+    if (dateAsk > 0) setPane("date");
+  }
   const [hideChecked, setHideChecked] = useState(false);
   const [labelName, setLabelName] = useState("");
   const [color, setColor] = useState<string>("copper");
@@ -1146,14 +1247,17 @@ function CardBody({
         ) : null}
         <ul className="grid gap-1">
           {checks.filter((item) => !(hideChecked && item.done)).map((item) => (
-            <li key={item.id} className="group/item flex items-start justify-between gap-2">
-              <button type="button" className={item.done ? "text-left text-sm text-muted-foreground line-through" : "text-left text-sm"} onClick={() => onToggleCheck(item.id)}>
-                {item.done ? "✓" : "○"} {item.body}
-              </button>
-              <button type="button" className="shrink-0 text-[11px] text-muted-foreground opacity-0 group-hover/item:opacity-100" onClick={() => onConvertCheck(item)}>
-                Karta çevir
-              </button>
-            </li>
+            <CheckRow
+              key={item.id}
+              item={item}
+              people={people}
+              notes={notes.filter((note) => note.itemId === item.id)}
+              selfId={self.id}
+              onToggle={() => onToggleCheck(item.id)}
+              onConvert={() => onConvertCheck(item)}
+              onAssign={(person) => onAssignCheck(item.id, person)}
+              onNote={(body) => onCheckNote(item.id, body)}
+            />
           ))}
         </ul>
         <form
@@ -1441,6 +1545,8 @@ function CardMenu({
   onMove,
   onCopy,
   onArchive,
+  onDate,
+  onAdd,
 }: {
   x: number;
   y: number;
@@ -1452,6 +1558,8 @@ function CardMenu({
   onMove: (listId: string) => void;
   onCopy: () => void;
   onArchive: () => void;
+  onDate: () => void;
+  onAdd: () => void;
 }) {
   const [moveOpen, setMoveOpen] = useState(false);
   if (!card) return null;
@@ -1462,7 +1570,9 @@ function CardMenu({
       <button type="button" className="fixed inset-0 z-50 cursor-default" aria-label="Menüyü kapat" onClick={onClose} />
       <div className="fixed z-50 w-52 rounded-xl border bg-card p-1 shadow-xl" style={{ left, top }}>
         <p className="px-2 py-1 text-[11px] text-muted-foreground">{card.reporterName ? `${card.reporterName} açtı` : "Kayıt"}</p>
-        <MenuItem onClick={onEdit}>Adı düzenle</MenuItem>
+        <MenuItem hint="E" onClick={onEdit}>Adı düzenle</MenuItem>
+        <MenuItem hint="D" onClick={onDate}>Tarih</MenuItem>
+        <MenuItem hint="C" onClick={onAdd}>Kart ekle</MenuItem>
         <MenuItem onClick={onOpen}>Kartı aç</MenuItem>
         <MenuItem onClick={() => setMoveOpen((value) => !value)}>Listeye taşı</MenuItem>
         {moveOpen
@@ -1481,10 +1591,11 @@ function CardMenu({
   );
 }
 
-function MenuItem({ children, onClick }: { children: ReactNode; onClick: () => void }) {
+function MenuItem({ children, hint, onClick }: { children: ReactNode; hint?: string; onClick: () => void }) {
   return (
-    <button type="button" className="block w-full rounded-lg px-2 py-1.5 text-left text-sm hover:bg-muted" onClick={onClick}>
-      {children}
+    <button type="button" className="flex w-full items-center justify-between gap-3 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-muted" onClick={onClick}>
+      <span>{children}</span>
+      {hint ? <span className="text-[11px] text-muted-foreground">{hint}</span> : null}
     </button>
   );
 }
@@ -1692,10 +1803,15 @@ function ListNameField({ id, name, onRename }: { id: string; name: string; onRen
   );
 }
 
-function Composer({ onAdd }: { onAdd: (title: string) => void }) {
+function Composer({ openToken, onAdd }: { openToken: number; onAdd: (title: string) => void }) {
   const [open, setOpen] = useState(false);
+  const [seen, setSeen] = useState(openToken);
   const [title, setTitle] = useState("");
   const ref = useRef<HTMLTextAreaElement>(null);
+  if (openToken !== seen) {
+    setSeen(openToken);
+    if (openToken > 0) setOpen(true);
+  }
   if (!open) {
     return (
       <button type="button" className="mx-2 mb-2 rounded-lg px-2 py-1.5 text-left text-sm text-muted-foreground hover:bg-card" onClick={() => setOpen(true)}>
@@ -1764,6 +1880,161 @@ function ListComposer({ onAdd }: { onAdd: (name: string) => void }) {
         className="h-8 w-full bg-transparent text-sm outline-none"
       />
     </form>
+  );
+}
+
+function PeopleFilter({
+  people,
+  checks,
+  selected,
+  onSelect,
+}: {
+  people: Person[];
+  checks: Check[];
+  selected: string;
+  onSelect: (id: string) => void;
+}) {
+  const [text, setText] = useState("");
+  const [open, setOpen] = useState(false);
+  const chosen = people.find((person) => person.id === selected);
+  const needle = text.trim().toLocaleLowerCase("tr");
+  const shown = people.filter((person) => !needle || person.name.toLocaleLowerCase("tr").includes(needle)).slice(0, 8);
+  return (
+    <div className="relative shrink-0">
+      <input
+        value={open ? text : chosen?.name ?? ""}
+        placeholder="Kişi"
+        aria-label="Kişi süzgeci"
+        onFocus={() => {
+          setOpen(true);
+          setText("");
+        }}
+        onBlur={() => setOpen(false)}
+        onChange={(event) => {
+          setText(event.target.value);
+          setOpen(true);
+          if (!event.target.value) onSelect("");
+        }}
+        className="h-8 w-40 rounded-full border bg-card px-3 text-sm outline-none"
+      />
+      {open ? (
+        <ul className="absolute z-20 mt-1 max-h-64 w-56 overflow-auto rounded-xl border bg-card p-1 shadow-lg">
+          {shown.map((person) => {
+            const count = checks.filter((item) => item.assigneeId === person.id && !item.done).length;
+            return (
+              <li key={person.id}>
+                <button
+                  type="button"
+                  className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-muted"
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => {
+                    onSelect(person.id);
+                    setText("");
+                    setOpen(false);
+                  }}
+                >
+                  <span className="flex items-center gap-2">
+                    <Avatar name={person.name} />
+                    {person.name}
+                  </span>
+                  <span className="tabular-nums text-xs text-muted-foreground">{count}</span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
+function CheckRow({
+  item,
+  people,
+  notes,
+  selfId,
+  onToggle,
+  onConvert,
+  onAssign,
+  onNote,
+}: {
+  item: Check;
+  people: Person[];
+  notes: CheckNote[];
+  selfId: string;
+  onToggle: () => void;
+  onConvert: () => void;
+  onAssign: (person: Person | null) => void;
+  onNote: (body: string) => void;
+}) {
+  const [picking, setPicking] = useState(false);
+  const [reply, setReply] = useState("");
+  return (
+    <li className="grid gap-1 rounded-lg px-1 py-1">
+      <div className="group/item flex items-start justify-between gap-2">
+        <button type="button" className={item.done ? "text-left text-sm text-muted-foreground line-through" : "text-left text-sm"} onClick={onToggle}>
+          {item.done ? "✓" : "○"} {item.body}
+        </button>
+        <div className="flex shrink-0 items-center gap-1">
+          <button
+            type="button"
+            aria-label="Sorumlu"
+            className="rounded-full"
+            onClick={() => setPicking((value) => !value)}
+          >
+            {item.assigneeName ? <Avatar name={item.assigneeName} title={item.assigneeName} /> : <span className="text-[11px] text-muted-foreground">Kişi</span>}
+          </button>
+          <button type="button" className="text-[11px] text-muted-foreground opacity-0 group-hover/item:opacity-100" onClick={onConvert}>
+            Karta çevir
+          </button>
+        </div>
+      </div>
+      {picking ? (
+        <div className="flex flex-wrap gap-1 pl-5">
+          <button type="button" className="rounded-full border px-2 py-0.5 text-[11px]" onClick={() => { onAssign(null); setPicking(false); }}>
+            Kaldır
+          </button>
+          {people.map((person) => (
+            <button
+              key={person.id}
+              type="button"
+              className={cn("rounded-full border px-2 py-0.5 text-[11px]", person.id === item.assigneeId && "border-foreground")}
+              onClick={() => {
+                onAssign(person);
+                setPicking(false);
+              }}
+            >
+              {person.name}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {notes.map((note) => (
+        <p key={note.id} className="pl-5 text-xs text-muted-foreground">
+          <span className="text-foreground">{note.author}</span> {note.body}
+        </p>
+      ))}
+      {item.assigneeId && item.assigneeId === selfId ? (
+        <form
+          className="flex gap-2 pl-5"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const body = reply.trim();
+            if (!body) return;
+            onNote(body);
+            setReply("");
+          }}
+        >
+          <input
+            value={reply}
+            onChange={(event) => setReply(event.target.value)}
+            placeholder="Bu maddeye cevap"
+            aria-label="Madde cevabı"
+            className="h-7 min-w-0 flex-1 rounded-lg border bg-card px-2 text-xs outline-none"
+          />
+        </form>
+      ) : null}
+    </li>
   );
 }
 

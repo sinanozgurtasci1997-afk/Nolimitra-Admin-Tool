@@ -47,7 +47,7 @@ async function TaskPage({ params }: { params: Promise<{ id: string }> }) {
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_280px]">
       <div className="grid gap-4">
         <Link href={task.projectId ? `/projeler/${task.projectId}` : "/projeler"} className="text-sm text-muted-foreground underline">
-          {task.projectId ? "Panoya dön" : "Projelere dön"}
+          {task.projectId ? "Panoya dön" : "Projeler"}
         </Link>
         <div className="flex flex-wrap items-center gap-2">
           <ServicePill service={task.service} />

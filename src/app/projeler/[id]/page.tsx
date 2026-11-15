@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { connection } from "next/server";
+import { PageTitle } from "@/components/page-title";
 import { ProjectBoard } from "@/components/project-board";
 import { Gate, PageFallback } from "@/components/bits";
 import { resolveActor } from "@/lib/access";
@@ -9,7 +10,7 @@ import { withDesk } from "@/lib/gate";
 import { first } from "@/lib/format";
 import { istanbulToday } from "@/lib/dates";
 import { isId } from "@/lib/validators";
-import { getProject, listCampaigns, listChecks, listComments, listPeople, listProjectActivity } from "@/lib/queries";
+import { getProject, listCampaigns, listCheckNotes, listChecks, listComments, listPeople, listProjectActivity } from "@/lib/queries";
 
 export const instant = false;
 export const metadata = { title: "Proje" };
@@ -35,23 +36,25 @@ async function BoardPage({ params, searchParams }: { params: Promise<{ id: strin
     const project = await getProject(id, today);
     if (!project) return null;
     const actor = await resolveActor(viewer);
-    const [people, checks, comments, campaigns, activity] = await Promise.all([
+    const [people, checks, notes, comments, campaigns, activity] = await Promise.all([
       listPeople(today),
       listChecks(project.id),
+      listCheckNotes(project.id),
       listComments(project.id),
       listCampaigns(project.companyId ? { companyId: project.companyId } : {}),
       listProjectActivity(project.id),
     ]);
-    return { project, people, checks, comments, campaigns, activity, self: { id: actor.personId ?? "", name: actor.name } };
+    return { project, people, checks, notes, comments, campaigns, activity, self: { id: actor.personId ?? "", name: actor.name } };
   });
   if (!result.viewer) return <Gate />;
   if (!result.data) notFound();
-  const { project, people, checks, comments, campaigns, activity, self } = result.data;
+  const { project, people, checks, notes, comments, campaigns, activity, self } = result.data;
   return (
     <div className="grid gap-4">
       <div>
+        <PageTitle title={project.name} />
         <Link href={project.companyId ? `/projeler?firma=${project.companyId}` : "/projeler"} className="text-sm text-muted-foreground underline">
-          Projelere dön
+          Projeler
         </Link>
         <h1 className="mt-1 font-heading text-4xl tracking-tight">{project.name}</h1>
         <p className="mt-1 text-sm text-muted-foreground">
@@ -66,6 +69,7 @@ async function BoardPage({ params, searchParams }: { params: Promise<{ id: strin
         people={people.map((person) => ({ id: person.id, name: person.name }))}
         cards={project.cards}
         checks={checks}
+        notes={notes}
         comments={comments.map((comment) => ({
           id: comment.id,
           taskId: comment.taskId,

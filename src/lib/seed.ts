@@ -17,6 +17,7 @@ const TABLES = new Set([
   "shopify_stores",
   "boards",
   "checklist_items",
+  "checklist_notes",
   "task_comments",
   "plan_items",
   "plan_comments",
@@ -324,6 +325,20 @@ export async function insertSample() {
     body: "Kampanyaya bağlandı: Nora Kasım lansman.",
   });
 
+  await put("checklist_items", {
+    id: "chk_nora_fiyat",
+    task_id: "t_nora_sema",
+    body: "Fiyat alanını işaretle",
+    done: false,
+    sort_order: 1,
+    assignee_id: "p_emre",
+  });
+  await put("checklist_notes", {
+    id: "cn_nora_fiyat",
+    item_id: "chk_nora_fiyat",
+    author_id: "p_emre",
+    body: "Şablonda fiyat hazır, stok hâlâ eksik.",
+  });
   await put("checklist_items", { id: "chk_1", task_id: "t_lumen_yenile", body: "Kapsamı yaz", done: true, sort_order: 1 });
   await put("checklist_items", { id: "chk_2", task_id: "t_lumen_yenile", body: "Ücreti Deniz ile netleştir", done: false, sort_order: 2 });
   await sql(

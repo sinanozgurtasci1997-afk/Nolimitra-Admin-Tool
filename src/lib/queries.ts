@@ -940,7 +940,15 @@ export async function syncDesk(today: string) {
   }
 }
 
-export type CheckItem = { id: string; taskId: string; body: string; done: boolean };
+export type CheckItem = {
+  id: string;
+  taskId: string;
+  body: string;
+  done: boolean;
+  assigneeId: string;
+  assigneeName: string;
+};
+export type CheckNote = { id: string; itemId: string; author: string; body: string; at: string };
 export type CardComment = {
   id: string;
   taskId: string;
@@ -977,7 +985,9 @@ export async function listProjectActivity(projectId: string): Promise<CardActivi
 
 export async function listChecks(projectId = ""): Promise<CheckItem[]> {
   const rows = await sql<Row>(
-    `select c.* from checklist_items c
+    `select c.*, coalesce(p.name, '') as assignee_name
+     from checklist_items c
+     left join people p on p.id = c.assignee_id
      where ($1 = '' or exists (
        select 1 from tasks t
        join project_lists l on l.id = t.list_id
@@ -992,6 +1002,30 @@ export async function listChecks(projectId = ""): Promise<CheckItem[]> {
     taskId: str(row, "task_id"),
     body: str(row, "body"),
     done: bool(row, "done"),
+    assigneeId: str(row, "assignee_id"),
+    assigneeName: str(row, "assignee_name"),
+  }));
+}
+
+export async function listCheckNotes(projectId: string): Promise<CheckNote[]> {
+  const rows = await sql<Row>(
+    `select n.id, n.item_id, n.body, n.created_at, coalesce(p.name, '') as author_name
+     from checklist_notes n
+     join checklist_items c on c.id = n.item_id
+     join tasks t on t.id = c.task_id
+     join project_lists l on l.id = t.list_id
+     left join people p on p.id = n.author_id
+     where l.project_id = $1
+     order by n.created_at
+     limit 400`,
+    [projectId],
+  );
+  return rows.map((row) => ({
+    id: str(row, "id"),
+    itemId: str(row, "item_id"),
+    author: str(row, "author_name"),
+    body: str(row, "body"),
+    at: istanbulStamp(row.created_at),
   }));
 }
 
