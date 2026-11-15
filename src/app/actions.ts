@@ -1035,6 +1035,58 @@ export async function quickAddCard(form: FormData): Promise<ActionState> {
   });
 }
 
+export async function copyCard(form: FormData): Promise<ActionState> {
+  return run(async (viewer) => {
+    const actor = await resolveActor(viewer);
+    const sourceId = readIdField(form, "task_id", true);
+    if (fail(sourceId)) return { error: sourceId.error, done: false };
+    const rows = await sql<Record<string, unknown>>("select * from tasks where id = $1", [sourceId]);
+    const source = rows[0];
+    if (!source) return { error: "Kart bulunamadı.", done: false };
+    const id = chosenId(form);
+    const title = `${String(source.title ?? "")} kopya`.slice(0, 180);
+    await sql(
+      `insert into tasks (
+        id, title, description, company_id, brand_id, service, list_id, column_key, priority,
+        assignee_id, reporter_id, due_date, sort_order, is_sample
+      ) values (
+        $1,$2,$3,$4,$5,$6,$7,'todo',$8,$9,$10,$11,
+        (select coalesce(max(sort_order), 0) + 1 from tasks where list_id = $7),
+        false
+      ) on conflict (id) do nothing`,
+      [
+        id,
+        title,
+        source.description ?? "",
+        source.company_id,
+        source.brand_id,
+        source.service,
+        source.list_id,
+        source.priority ?? "normal",
+        actor.personId,
+        actor.personId,
+        source.due_date,
+      ],
+    );
+    await sql(
+      `insert into task_labels (task_id, label_id)
+       select $2, label_id from task_labels where task_id = $1
+       on conflict do nothing`,
+      [sourceId, id],
+    );
+    await sql(
+      `insert into task_members (task_id, person_id)
+       select $2, person_id from task_members where task_id = $1
+       on conflict do nothing`,
+      [sourceId, id],
+    );
+    if (actor.personId) {
+      await sql("insert into task_members (task_id, person_id) values ($1,$2) on conflict do nothing", [id, actor.personId]);
+    }
+    return finish(form, { id });
+  });
+}
+
 export async function moveCard(id: string, listId: string): Promise<ActionState> {
   return run(async (viewer) => {
     if (!isId(id) || !isId(listId)) return { error: "Kart taşınamadı.", done: false };

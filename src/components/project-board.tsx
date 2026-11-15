@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   addCheck,
   addComment,
@@ -8,6 +8,7 @@ import {
   addMember,
   addProjectMember,
   archiveCard,
+  copyCard,
   createLabel,
   moveCard,
   quickAddCard,
@@ -23,7 +24,6 @@ import {
 import { Field, Select } from "@/components/fields";
 import { Panel } from "@/components/panel";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
 import { idleState } from "@/lib/action-state";
 import { dueLabel } from "@/lib/dates";
 import { LABEL_COLOR_CLASS, LABEL_COLORS, PLATFORMS, PLATFORM_LABEL, SERVICES, SERVICE_LABEL, type LabelColor } from "@/lib/labels";
@@ -59,6 +59,8 @@ export type BoardCard = {
   archived: boolean;
   campaignId: string;
   campaignName: string;
+  reporterName: string;
+  openedAt: string;
   labels: Label[];
   members: Person[];
 };
@@ -119,6 +121,16 @@ export function ProjectBoard({
   const [personId, setPersonId] = useState("");
   const [over, setOver] = useState("");
   const [error, setError] = useState("");
+  const [menu, setMenu] = useState<{ x: number; y: number; cardId: string } | null>(null);
+  const [editingId, setEditingId] = useState("");
+  useEffect(() => {
+    if (!menu) return;
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") setMenu(null);
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [menu]);
   const card = board.cards.find((item) => item.id === openId) ?? null;
   const openCards = board.cards.filter((item) => !item.archived);
   const visible = openCards.filter((item) => {
@@ -150,6 +162,8 @@ export function ProjectBoard({
       archived: false,
       campaignId: "",
       campaignName: "",
+      reporterName: self.name,
+      openedAt: "şimdi",
       labels: [],
       members: self.id ? [self] : [],
     };
@@ -195,6 +209,27 @@ export function ProjectBoard({
     const previous = board;
     setBoard((snapshot) => ({ ...snapshot, lists: [...snapshot.lists, { id, name }] }));
     void addList(idleState, quiet({ id, project_id: projectId, name })).then((result) => {
+      if (result.error) fail(result.error, previous);
+    });
+  }
+
+  function duplicate(sourceId: string) {
+    const source = board.cards.find((item) => item.id === sourceId);
+    if (!source) return;
+    const id = crypto.randomUUID();
+    const previous = board;
+    const copy: BoardCard = {
+      ...source,
+      id,
+      title: `${source.title} kopya`.slice(0, 180),
+      reporterName: self.name || source.reporterName,
+      openedAt: "şimdi",
+      archived: false,
+      members: self.id && !source.members.some((person) => person.id === self.id) ? [...source.members, self] : source.members,
+    };
+    setBoard((current) => ({ ...current, cards: [...current.cards, copy] }));
+    setMenu(null);
+    void copyCard(quiet({ id, task_id: sourceId })).then((result) => {
       if (result.error) fail(result.error, previous);
     });
   }
@@ -268,7 +303,23 @@ export function ProjectBoard({
                     comments={board.comments}
                     work={board.works.find((work) => work.id === item.campaignId)}
                     today={today}
-                    onOpen={() => setOpenId(item.id)}
+                    editing={editingId === item.id}
+                    onOpen={() => {
+                      setMenu(null);
+                      setOpenId(item.id);
+                    }}
+                    onEdit={() => setEditingId(item.id)}
+                    onRename={(title) => {
+                      setEditingId("");
+                      const next = title.trim();
+                      if (!next || next === item.title) return;
+                      const previous = board;
+                      patchCard(item.id, (card) => ({ ...card, title: next }));
+                      void saveCardText(quiet({ task_id: item.id, title: next, description: item.description })).then((result) => {
+                        if (result.error) fail(result.error, previous);
+                      });
+                    }}
+                    onMenu={(x, y) => setMenu({ x, y, cardId: item.id })}
                   />
                 ))}
               </div>
@@ -278,6 +329,39 @@ export function ProjectBoard({
         })}
         <ListComposer onAdd={createList} />
       </div>
+      {menu ? (
+        <CardMenu
+          x={menu.x}
+          y={menu.y}
+          card={board.cards.find((item) => item.id === menu.cardId)}
+          lists={board.lists}
+          onClose={() => setMenu(null)}
+          onOpen={() => {
+            setOpenId(menu.cardId);
+            setMenu(null);
+          }}
+          onEdit={() => {
+            setEditingId(menu.cardId);
+            setMenu(null);
+          }}
+          onMove={(listId) => {
+            move(menu.cardId, listId);
+            setMenu(null);
+          }}
+          onCopy={() => duplicate(menu.cardId)}
+          onArchive={() => {
+            const target = board.cards.find((item) => item.id === menu.cardId);
+            if (!target) return;
+            const previous = board;
+            patchCard(target.id, (item) => ({ ...item, archived: !item.archived, overdue: item.archived && Boolean(item.due) && item.due < today }));
+            const action = target.archived ? restoreCard : archiveCard;
+            setMenu(null);
+            void action(quiet({ id: target.id })).then((result) => {
+              if (result.error) fail(result.error, previous);
+            });
+          }}
+        />
+      ) : null}
       {archived.length > 0 ? (
         <details className="rounded-2xl border bg-card px-4 py-3">
           <summary className="cursor-pointer text-sm font-medium">Arşiv · {archived.length}</summary>
@@ -391,15 +475,27 @@ export function ProjectBoard({
                 if (result.error) fail(result.error, previous);
               });
             }}
-            onComment={(body, mentionedId, mentioned) => {
+            onComment={(body, mentionedPeople) => {
               const id = crypto.randomUUID();
+              const first = mentionedPeople[0];
               const previous = board;
+              const newcomers = mentionedPeople.filter((person) => !card.members.some((item) => item.id === person.id));
               setBoard((snapshot) => ({
                 ...snapshot,
-                comments: [...snapshot.comments, { id, taskId: card.id, author: self.name || "Siz", mentioned, body, at: "şimdi" }],
+                comments: [...snapshot.comments, { id, taskId: card.id, author: self.name || "Siz", mentioned: first?.name ?? "", body, at: "şimdi" }],
+                cards: snapshot.cards.map((item) => {
+                  if (item.id !== card.id) return item;
+                  const members = [...item.members];
+                  for (const person of newcomers) members.push(person);
+                  return { ...item, members };
+                }),
               }));
-              void addComment(idleState, quiet({ id, task_id: card.id, body, mentioned_id: mentionedId })).then((result) => {
-                if (result.error) fail(result.error, previous);
+              void addComment(idleState, quiet({ id, task_id: card.id, body, mentioned_id: first?.id ?? "" })).then((result) => {
+                if (result.error) {
+                  fail(result.error, previous);
+                  return;
+                }
+                for (const person of newcomers) void addMember(idleState, quiet({ task_id: card.id, person_id: person.id }));
               });
             }}
             onArchive={() => {
@@ -460,28 +556,54 @@ function CardFace({
   comments,
   work,
   today,
+  editing,
   onOpen,
+  onEdit,
+  onRename,
+  onMenu,
 }: {
   card: BoardCard;
   checks: Check[];
   comments: Comment[];
   work?: Work;
   today: string;
+  editing: boolean;
   onOpen: () => void;
+  onEdit: () => void;
+  onRename: (title: string) => void;
+  onMenu: (x: number, y: number) => void;
 }) {
   const mine = checks.filter((item) => item.taskId === card.id);
   const done = mine.filter((item) => item.done).length;
   const notes = comments.filter((item) => item.taskId === card.id).length;
+  const [draft, setDraft] = useState(card.title);
   return (
     <article
-      draggable
+      draggable={!editing}
       onDragStart={(event) => event.dataTransfer.setData("text/plain", card.id)}
-      className="cursor-grab overflow-hidden rounded-xl border bg-card shadow-sm active:cursor-grabbing"
+      onContextMenu={(event) => {
+        event.preventDefault();
+        onMenu(event.clientX, event.clientY);
+      }}
+      className="group relative cursor-grab overflow-hidden rounded-xl border bg-card shadow-sm active:cursor-grabbing"
     >
       {card.labels[0] ? <div className={cn("h-2", swatch(card.labels[0].color))} /> : null}
+      <button
+        type="button"
+        aria-label="Hızlı düzenle"
+        className="absolute top-2 right-2 hidden rounded-md bg-card/95 px-1.5 py-0.5 text-[11px] shadow-sm group-hover:block"
+        onMouseDown={(event) => event.stopPropagation()}
+        onClick={(event) => {
+          event.stopPropagation();
+          setDraft(card.title);
+          onEdit();
+        }}
+      >
+        Düzenle
+      </button>
       <div className="grid gap-2 p-2.5">
         {card.labels.length > 0 ? (
-          <div className="flex flex-wrap gap-1">
+          <div className="flex flex-wrap gap-1 pr-10">
             {card.labels.map((label) => (
               <span key={label.id} className={cn("rounded px-1.5 py-0.5 text-[11px] font-medium", swatch(label.color), chipText(label.color))}>
                 {label.name}
@@ -489,9 +611,40 @@ function CardFace({
             ))}
           </div>
         ) : null}
-        <button type="button" className="text-left text-sm font-medium leading-5" onClick={onOpen}>
-          {card.title}
-        </button>
+        {editing ? (
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              const next = draft.trim();
+              if (next) onRename(next);
+            }}
+          >
+            <textarea
+              autoFocus
+              aria-label="Kart adı"
+              value={draft}
+              rows={2}
+              onChange={(event) => setDraft(event.target.value)}
+              onBlur={() => {
+                const next = draft.trim();
+                if (next && next !== card.title) onRename(next);
+                else onRename(card.title);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") onRename(card.title);
+                if (event.key === "Enter" && !event.shiftKey) {
+                  event.preventDefault();
+                  event.currentTarget.form?.requestSubmit();
+                }
+              }}
+              className="w-full resize-none rounded-lg bg-muted px-2 py-1 text-sm outline-none"
+            />
+          </form>
+        ) : (
+          <button type="button" className="text-left text-sm font-medium leading-5" onClick={onOpen}>
+            {card.title}
+          </button>
+        )}
         {card.description ? <p className="line-clamp-2 text-xs leading-4 text-muted-foreground">{card.description}</p> : null}
         <div className="flex flex-wrap items-center gap-1 text-[11px]">
           {card.brandName ? <span className="text-muted-foreground">{card.brandName}</span> : null}
@@ -512,6 +665,7 @@ function CardFace({
             </span>
           ) : null}
           {notes > 0 ? <span className="rounded bg-muted px-1.5 py-0.5 text-muted-foreground">{notes} not</span> : null}
+          {card.reporterName ? <span className="text-muted-foreground">{card.reporterName.split(" ")[0]} açtı</span> : null}
           {work ? (
             <span title={work.name} className="max-w-28 truncate rounded bg-muted px-1.5 py-0.5 text-muted-foreground">
               {work.name}
@@ -564,22 +718,22 @@ function CardBody({
   onToggleMember: (person: Person) => void;
   onToggleCheck: (id: string) => void;
   onAddCheck: (body: string) => void;
-  onComment: (body: string, mentionedId: string, mentioned: string) => void;
+  onComment: (body: string, mentioned: Person[]) => void;
   onArchive: () => void;
   onWork: (fields: Omit<Work, "id">) => Promise<void>;
   onAddProjectMember: (person: Person) => void;
 }) {
   const [title, setTitle] = useState(card.title);
   const [description, setDescription] = useState(card.description);
+  const [pane, setPane] = useState<"members" | "labels" | "date" | "check" | "work" | "">("");
   const [labelName, setLabelName] = useState("");
   const [color, setColor] = useState<string>("copper");
   const [checkBody, setCheckBody] = useState("");
-  const [note, setNote] = useState("");
-  const [mention, setMention] = useState("");
   const [workName, setWorkName] = useState(work?.name ?? card.title);
   const onCard = new Set(card.labels.map((label) => label.id));
   const memberIds = new Set(card.members.map((person) => person.id));
   const done = checks.filter((item) => item.done).length;
+  const checkRef = useRef<HTMLInputElement>(null);
 
   function saveText() {
     const next = title.trim();
@@ -588,25 +742,143 @@ function CardBody({
   }
 
   return (
-    <>
-      <div className="flex items-start justify-between gap-3">
-        <p className="text-sm text-muted-foreground">{[card.companyName, card.brandName].filter(Boolean).join(" · ") || "Firmaya bağlı değil"}</p>
-        <button type="button" className="shrink-0 text-sm underline" onClick={onArchive}>
-          {card.archived ? "Arşivden çıkar" : "Arşive al"}
+    <div className="grid gap-4">
+      <p className="text-sm text-muted-foreground">
+        {card.reporterName ? (
+          <>
+            <span className="font-medium text-foreground">{card.reporterName}</span> açtı
+          </>
+        ) : (
+          "Açan kayıtlı değil"
+        )}
+        {card.openedAt ? ` · ${card.openedAt}` : ""}
+        {card.companyName ? ` · ${card.companyName}` : ""}
+        {card.brandName ? ` · ${card.brandName}` : ""}
+      </p>
+      <div className="grid grid-cols-2 gap-1 sm:grid-cols-3">
+        <RailButton active={pane === "members"} onClick={() => setPane((current) => (current === "members" ? "" : "members"))}>
+          Üyeler
+        </RailButton>
+        <RailButton active={pane === "labels"} onClick={() => setPane((current) => (current === "labels" ? "" : "labels"))}>
+          Etiketler
+        </RailButton>
+        <RailButton active={pane === "date"} onClick={() => setPane((current) => (current === "date" ? "" : "date"))}>
+          Tarih
+        </RailButton>
+        <RailButton
+          active={pane === "check"}
+          onClick={() => {
+            setPane((current) => (current === "check" ? "" : "check"));
+            checkRef.current?.focus();
+          }}
+        >
+          Kontrol
+        </RailButton>
+        <RailButton active={pane === "work"} onClick={() => setPane((current) => (current === "work" ? "" : "work"))}>
+          İş kaydı
+        </RailButton>
+        <button type="button" className="rounded-lg bg-muted px-3 py-2 text-left text-sm" onClick={onArchive}>
+          {card.archived ? "Geri al" : "Arşivle"}
         </button>
       </div>
+      {pane === "members" ? (
+        <div className="grid gap-2 rounded-xl border bg-muted/40 p-3">
+          <p className="text-xs font-medium">Karttaki kişiler</p>
+          <div className="flex flex-wrap gap-1">
+            {people.map((person) => {
+              const on = memberIds.has(person.id);
+              return (
+                <button
+                  key={person.id}
+                  type="button"
+                  onClick={() => {
+                    onToggleMember(person);
+                    if (!on) onAddProjectMember(person);
+                  }}
+                  className={cn("inline-flex items-center gap-1 rounded-full border bg-card px-2 py-1 text-xs", on && "border-foreground")}
+                >
+                  <Avatar name={person.name} />
+                  {person.name}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ) : null}
+      {pane === "labels" ? (
+        <div className="grid gap-2 rounded-xl border bg-muted/40 p-3">
+          <div className="flex flex-wrap gap-1">
+            {labels.map((label) => (
+              <button
+                key={label.id}
+                type="button"
+                onClick={() => onToggleLabel(label)}
+                className={cn("inline-flex items-center gap-1.5 rounded-full border bg-card px-2 py-1 text-xs", onCard.has(label.id) && "border-foreground")}
+              >
+                <span className={cn("size-2.5 rounded-sm", swatch(label.color))} />
+                {label.name}
+              </button>
+            ))}
+          </div>
+          <form
+            className="flex flex-wrap items-center gap-2"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const name = labelName.trim();
+              if (!name) return;
+              onCreateLabel(name, color);
+              setLabelName("");
+            }}
+          >
+            <Input value={labelName} onChange={(event) => setLabelName(event.target.value)} placeholder="Yeni etiket" aria-label="Etiket adı" className="h-8 max-w-40 bg-card" />
+            <div className="flex gap-1">
+              {LABEL_COLORS.map((item) => (
+                <button
+                  key={item}
+                  type="button"
+                  aria-label={item}
+                  aria-pressed={color === item}
+                  onClick={() => setColor(item)}
+                  className={cn("size-5 rounded-full", swatch(item), color === item && "ring-2 ring-foreground ring-offset-1")}
+                />
+              ))}
+            </div>
+            <button type="submit" className="rounded-lg bg-foreground px-2 py-1 text-xs text-background">
+              Ekle
+            </button>
+          </form>
+        </div>
+      ) : null}
+      {pane === "date" ? <MonthCalendar value={card.due} today={today} onPick={onDue} onClear={() => onDue("")} /> : null}
+      {pane === "work" ? <WorkForm card={card} work={work} today={today} name={workName} onName={setWorkName} onSave={onWork} /> : null}
       <textarea
         value={title}
         aria-label="Kart başlığı"
         onChange={(event) => setTitle(event.target.value)}
         onBlur={saveText}
         rows={2}
-        className="w-full resize-none bg-transparent font-heading text-2xl leading-tight tracking-tight outline-none"
+        className="w-full resize-none bg-transparent font-heading text-3xl leading-tight tracking-tight outline-none"
       />
+      <div className="flex flex-wrap items-center gap-1">
+        {card.members.map((person) => (
+          <span key={person.id} className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-1 text-xs">
+            <Avatar name={person.name} />
+            {person.name.split(" ")[0]}
+          </span>
+        ))}
+        {card.labels.map((label) => (
+          <span key={label.id} className={cn("rounded px-1.5 py-0.5 text-[11px] font-medium", swatch(label.color), chipText(label.color))}>
+            {label.name}
+          </span>
+        ))}
+        <button type="button" className={cn("rounded px-2 py-1 text-xs", card.due ? "bg-muted" : "border border-dashed")} onClick={() => setPane("date")}>
+          {card.due ? `${shortDay(card.due)} · ${dueLabel(today, card.due)}` : "Tarih seç"}
+        </button>
+      </div>
       <textarea
         value={description}
         aria-label="Açıklama"
-        placeholder="Bu kart neyi bağlıyor?"
+        placeholder="Açıklama ekle"
         onChange={(event) => setDescription(event.target.value)}
         onBlur={saveText}
         rows={3}
@@ -614,86 +886,8 @@ function CardBody({
       />
       <section className="grid gap-2">
         <div className="flex items-center justify-between">
-          <h3 className="text-sm font-semibold">Etiketler</h3>
-          <span className="text-xs text-muted-foreground">{card.labels.length} bağlı</span>
-        </div>
-        <div className="flex flex-wrap gap-1">
-          {labels.map((label) => (
-            <button
-              key={label.id}
-              type="button"
-              onClick={() => onToggleLabel(label)}
-              className={cn(
-                "inline-flex items-center gap-1.5 rounded-full border px-2 py-1 text-xs",
-                onCard.has(label.id) && "border-foreground",
-              )}
-            >
-              <span className={cn("size-2.5 rounded-sm", swatch(label.color))} />
-              {label.name}
-            </button>
-          ))}
-        </div>
-        <form
-          className="flex flex-wrap items-center gap-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            const name = labelName.trim();
-            if (!name) return;
-            onCreateLabel(name, color);
-            setLabelName("");
-          }}
-        >
-          <Input value={labelName} onChange={(event) => setLabelName(event.target.value)} placeholder="Yeni etiket" aria-label="Etiket adı" className="h-8 max-w-40" />
-          <div className="flex gap-1" role="radiogroup" aria-label="Etiket rengi">
-            {LABEL_COLORS.map((item) => (
-              <button
-                key={item}
-                type="button"
-                aria-label={item}
-                aria-pressed={color === item}
-                onClick={() => setColor(item)}
-                className={cn("size-5 rounded-full", swatch(item), color === item && "ring-2 ring-foreground ring-offset-1")}
-              />
-            ))}
-          </div>
-          <button type="submit" className="text-xs text-muted-foreground">
-            Ekle
-          </button>
-        </form>
-      </section>
-      <section className="grid gap-2">
-        <h3 className="text-sm font-semibold">Kişiler</h3>
-        <div className="flex flex-wrap gap-1">
-          {people.map((person) => {
-            const on = memberIds.has(person.id);
-            return (
-              <button
-                key={person.id}
-                type="button"
-                onClick={() => {
-                  onToggleMember(person);
-                  if (!on) onAddProjectMember(person);
-                }}
-                className={cn("inline-flex items-center gap-1 rounded-full border px-2 py-1 text-xs", on && "border-foreground bg-muted")}
-              >
-                <Avatar name={person.name} />
-                {person.name}
-              </button>
-            );
-          })}
-        </div>
-      </section>
-      <section className="grid gap-2">
-        <div className="flex items-center justify-between">
-          <h3 className="text-sm font-semibold">Termin</h3>
-          {card.due ? <span className={card.overdue ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>{dueLabel(today, card.due)}</span> : null}
-        </div>
-        <Input type="date" aria-label="Termin" value={card.due} onChange={(event) => onDue(event.target.value)} />
-      </section>
-      <section className="grid gap-2">
-        <div className="flex items-center justify-between">
           <h3 className="text-sm font-semibold">Kontrol</h3>
-          <span className="text-xs text-muted-foreground">{checks.length ? `${done}/${checks.length}` : "Madde yok"}</span>
+          <span className="text-xs text-muted-foreground">{checks.length ? `${done}/${checks.length}` : ""}</span>
         </div>
         {checks.length > 0 ? (
           <div className="h-1.5 overflow-hidden rounded-full bg-muted">
@@ -703,7 +897,7 @@ function CardBody({
         <ul className="grid gap-1">
           {checks.map((item) => (
             <li key={item.id}>
-              <button type="button" className={item.done ? "text-sm text-muted-foreground line-through" : "text-sm"} onClick={() => onToggleCheck(item.id)}>
+              <button type="button" className={item.done ? "text-left text-sm text-muted-foreground line-through" : "text-left text-sm"} onClick={() => onToggleCheck(item.id)}>
                 {item.done ? "✓" : "○"} {item.body}
               </button>
             </li>
@@ -719,52 +913,284 @@ function CardBody({
             setCheckBody("");
           }}
         >
-          <Input value={checkBody} onChange={(event) => setCheckBody(event.target.value)} placeholder="Madde" aria-label="Kontrol maddesi" className="h-8" />
-          <button type="submit" className="text-xs text-muted-foreground">
+          <Input ref={checkRef} value={checkBody} onChange={(event) => setCheckBody(event.target.value)} placeholder="Madde ekle" aria-label="Kontrol maddesi" className="h-8" />
+          <button type="submit" className="rounded-lg bg-foreground px-2 text-xs text-background">
             Ekle
           </button>
         </form>
       </section>
       <section className="grid gap-2">
-        <h3 className="text-sm font-semibold">Notlar</h3>
+        <h3 className="text-sm font-semibold">Yazışma</h3>
         <ul className="grid gap-2">
           {comments.map((comment) => (
             <li key={comment.id} className="rounded-xl bg-muted px-3 py-2 text-sm">
-              <p>{comment.body}</p>
+              <CommentBody body={comment.body} people={people} />
               <p className="mt-1 text-xs text-muted-foreground">
                 {comment.author}
-                {comment.mentioned ? ` → ${comment.mentioned}` : ""} · {comment.at}
+                {comment.mentioned ? ` · ${comment.mentioned}` : ""} · {comment.at}
               </p>
             </li>
           ))}
         </ul>
-        <form
-          className="grid gap-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            const body = note.trim();
-            if (!body) return;
-            const person = people.find((item) => item.id === mention);
-            onComment(body, mention, person?.name ?? "");
-            setNote("");
-          }}
-        >
-          <Select value={mention} onChange={(event) => setMention(event.target.value)} aria-label="Kime">
-            <option value="">Kimse</option>
-            {people.map((person) => (
-              <option key={person.id} value={person.id}>
-                {person.name}
-              </option>
-            ))}
-          </Select>
-          <Textarea value={note} onChange={(event) => setNote(event.target.value)} placeholder="Kısa not" aria-label="Yorum" />
-          <button type="submit" className="justify-self-start text-sm underline">
-            Yaz
-          </button>
-        </form>
+        <MentionBox people={people} onSubmit={onComment} />
       </section>
-      <WorkForm card={card} work={work} today={today} name={workName} onName={setWorkName} onSave={onWork} />
+    </div>
+  );
+}
+
+function RailButton({ active, onClick, children }: { active: boolean; onClick: () => void; children: ReactNode }) {
+  return (
+    <button type="button" onClick={onClick} className={cn("rounded-lg px-3 py-2 text-left text-sm", active ? "bg-foreground text-background" : "bg-muted")}>
+      {children}
+    </button>
+  );
+}
+
+function MonthCalendar({
+  value,
+  today,
+  onPick,
+  onClear,
+}: {
+  value: string;
+  today: string;
+  onPick: (day: string) => void;
+  onClear: () => void;
+}) {
+  const seed = value || today;
+  const [year, setYear] = useState(Number(seed.slice(0, 4)));
+  const [month, setMonth] = useState(Number(seed.slice(5, 7)));
+  const names = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
+  const heads = ["Pt", "Sa", "Ça", "Pe", "Cu", "Ct", "Pz"];
+  function shift(delta: number) {
+    const next = new Date(Date.UTC(year, month - 1 + delta, 1));
+    setYear(next.getUTCFullYear());
+    setMonth(next.getUTCMonth() + 1);
+  }
+  const first = new Date(Date.UTC(year, month - 1, 1));
+  const lead = (first.getUTCDay() + 6) % 7;
+  const count = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const cells: Array<number | null> = [...Array(lead).fill(null), ...Array.from({ length: count }, (_, index) => index + 1)];
+  return (
+    <div className="rounded-xl border bg-card p-3">
+      <div className="flex items-center justify-between">
+        <button type="button" className="rounded-lg px-2 py-1 text-sm" aria-label="Önceki ay" onClick={() => shift(-1)}>
+          ‹
+        </button>
+        <p className="text-sm font-medium">
+          {names[month - 1]} {year}
+        </p>
+        <button type="button" className="rounded-lg px-2 py-1 text-sm" aria-label="Sonraki ay" onClick={() => shift(1)}>
+          ›
+        </button>
+      </div>
+      <div className="mt-2 grid grid-cols-7 gap-1 text-center text-[11px] text-muted-foreground">
+        {heads.map((head) => (
+          <span key={head}>{head}</span>
+        ))}
+      </div>
+      <div className="mt-1 grid grid-cols-7 gap-1">
+        {cells.map((day, index) => {
+          if (!day) return <span key={`e${index}`} />;
+          const iso = `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+          return (
+            <button
+              key={iso}
+              type="button"
+              onClick={() => onPick(iso)}
+              className={cn(
+                "h-8 rounded-lg text-sm",
+                iso === value && "bg-foreground text-background",
+                iso === today && iso !== value && "ring-1 ring-copper",
+              )}
+            >
+              {day}
+            </button>
+          );
+        })}
+      </div>
+      {value ? (
+        <button type="button" className="mt-2 text-xs text-muted-foreground underline" onClick={onClear}>
+          Tarihi kaldır
+        </button>
+      ) : (
+        <p className="mt-2 text-xs text-muted-foreground">Bir gün seçin.</p>
+      )}
+    </div>
+  );
+}
+
+function MentionBox({ people, onSubmit }: { people: Person[]; onSubmit: (body: string, mentioned: Person[]) => void }) {
+  const [value, setValue] = useState("");
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const ref = useRef<HTMLTextAreaElement>(null);
+  const options = people
+    .filter((person) => {
+      const name = person.name.toLocaleLowerCase("tr");
+      return !query || name.includes(query);
+    })
+    .slice(0, 6);
+
+  function sync(next: string, caret: number) {
+    setValue(next);
+    const match = /@([^\n@]*)$/.exec(next.slice(0, caret));
+    if (!match) {
+      setOpen(false);
+      return;
+    }
+    setQuery(match[1].trim().toLocaleLowerCase("tr"));
+    setOpen(true);
+  }
+
+  function pick(person: Person) {
+    const caret = ref.current?.selectionStart ?? value.length;
+    const upto = value.slice(0, caret);
+    const match = /@([^\n@]*)$/.exec(upto);
+    if (!match) return;
+    const start = caret - match[0].length;
+    const next = `${value.slice(0, start)}@${person.name} ${value.slice(caret)}`;
+    setValue(next);
+    setOpen(false);
+    requestAnimationFrame(() => ref.current?.focus());
+  }
+
+  return (
+    <form
+      className="grid gap-2"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const body = value.trim();
+        if (!body) return;
+        const mentioned = people
+          .filter((person) => body.includes(`@${person.name}`))
+          .sort((a, b) => b.name.length - a.name.length);
+        onSubmit(body, mentioned);
+        setValue("");
+        setOpen(false);
+      }}
+    >
+      <div className="relative">
+        <textarea
+          ref={ref}
+          value={value}
+          aria-label="Yorum"
+          placeholder="@ ile birine yaz"
+          rows={3}
+          onChange={(event) => sync(event.target.value, event.target.selectionStart)}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") setOpen(false);
+          }}
+          className="w-full resize-none rounded-xl border bg-card px-3 py-2 text-sm outline-none"
+        />
+        {open && options.length > 0 ? (
+          <ul className="absolute right-2 bottom-2 left-2 z-10 overflow-hidden rounded-xl border bg-card shadow-lg">
+            {options.map((person) => (
+              <li key={person.id}>
+                <button type="button" className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-muted" onMouseDown={(event) => event.preventDefault()} onClick={() => pick(person)}>
+                  <Avatar name={person.name} />
+                  {person.name}
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+      </div>
+      <button type="submit" className="justify-self-start rounded-lg bg-foreground px-3 py-1.5 text-sm text-background">
+        Gönder
+      </button>
+    </form>
+  );
+}
+
+function CommentBody({ body, people }: { body: string; people: Person[] }) {
+  const names = [...people].sort((a, b) => b.name.length - a.name.length);
+  const nodes: ReactNode[] = [];
+  let rest = body;
+  let key = 0;
+  while (rest.length > 0) {
+    let hit = -1;
+    let token = "";
+    for (const person of names) {
+      const candidate = `@${person.name}`;
+      const index = rest.indexOf(candidate);
+      if (index >= 0 && (hit < 0 || index < hit)) {
+        hit = index;
+        token = candidate;
+      }
+    }
+    if (hit < 0) {
+      nodes.push(rest);
+      break;
+    }
+    if (hit > 0) nodes.push(rest.slice(0, hit));
+    nodes.push(
+      <span key={key} className="rounded bg-copper/15 px-1 font-medium text-copper">
+        {token}
+      </span>,
+    );
+    key += 1;
+    rest = rest.slice(hit + token.length);
+  }
+  return <p className="whitespace-pre-wrap">{nodes}</p>;
+}
+
+function CardMenu({
+  x,
+  y,
+  card,
+  lists,
+  onClose,
+  onOpen,
+  onEdit,
+  onMove,
+  onCopy,
+  onArchive,
+}: {
+  x: number;
+  y: number;
+  card?: BoardCard;
+  lists: List[];
+  onClose: () => void;
+  onOpen: () => void;
+  onEdit: () => void;
+  onMove: (listId: string) => void;
+  onCopy: () => void;
+  onArchive: () => void;
+}) {
+  const [moveOpen, setMoveOpen] = useState(false);
+  if (!card) return null;
+  const left = Math.min(x, typeof window === "undefined" ? x : window.innerWidth - 220);
+  const top = Math.min(y, typeof window === "undefined" ? y : window.innerHeight - 280);
+  return (
+    <>
+      <button type="button" className="fixed inset-0 z-50 cursor-default" aria-label="Menüyü kapat" onClick={onClose} />
+      <div className="fixed z-50 w-52 rounded-xl border bg-card p-1 shadow-xl" style={{ left, top }}>
+        <p className="px-2 py-1 text-[11px] text-muted-foreground">{card.reporterName ? `${card.reporterName} açtı` : "Kayıt"}</p>
+        <MenuItem onClick={onEdit}>Adı düzenle</MenuItem>
+        <MenuItem onClick={onOpen}>Kartı aç</MenuItem>
+        <MenuItem onClick={() => setMoveOpen((value) => !value)}>Listeye taşı</MenuItem>
+        {moveOpen
+          ? lists
+              .filter((list) => list.id !== card.listId)
+              .map((list) => (
+                <MenuItem key={list.id} onClick={() => onMove(list.id)}>
+                  {list.name}
+                </MenuItem>
+              ))
+          : null}
+        <MenuItem onClick={onCopy}>Çoğalt</MenuItem>
+        <MenuItem onClick={onArchive}>{card.archived ? "Arşivden çıkar" : "Arşivle"}</MenuItem>
+      </div>
     </>
+  );
+}
+
+function MenuItem({ children, onClick }: { children: ReactNode; onClick: () => void }) {
+  return (
+    <button type="button" className="block w-full rounded-lg px-2 py-1.5 text-left text-sm hover:bg-muted" onClick={onClick}>
+      {children}
+    </button>
   );
 }
 

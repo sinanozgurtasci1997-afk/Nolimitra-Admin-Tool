@@ -142,6 +142,7 @@ export type TaskRow = {
   assigneeName: string;
   reporterId: string;
   reporterName: string;
+  openedAt: string;
   due: string;
   contractId: string;
   campaignId: string;
@@ -215,7 +216,7 @@ export type MoneyBucket = { service: string; currency: string; amount: number };
 const taskSelect = `
   select
     t.id, t.title, t.description, t.company_id, t.brand_id, t.service, t.column_key, t.priority,
-    t.assignee_id, t.reporter_id, t.due_date, t.contract_id, t.campaign_id, t.updated_at,
+    t.assignee_id, t.reporter_id, t.due_date, t.contract_id, t.campaign_id, t.created_at, t.updated_at,
     t.list_id, t.archived,
     coalesce(c.name, '') as company_name,
     coalesce(b.name, '') as brand_name,
@@ -250,6 +251,7 @@ function mapTask(row: Row, today: string): TaskRow {
     assigneeName: str(row, "assignee_name"),
     reporterId: str(row, "reporter_id"),
     reporterName: str(row, "reporter_name"),
+    openedAt: istanbulStamp(row.created_at),
     due,
     contractId: str(row, "contract_id"),
     campaignId: str(row, "campaign_id"),
@@ -754,6 +756,8 @@ export type ProjectCard = {
   archived: boolean;
   campaignId: string;
   campaignName: string;
+  reporterName: string;
+  openedAt: string;
   labels: ProjectLabel[];
   members: { id: string; name: string }[];
 };
@@ -887,6 +891,8 @@ export async function getProject(id: string, today: string): Promise<ProjectDeta
         archived: task.archived,
         campaignId: task.campaignId,
         campaignName: task.campaignName,
+        reporterName: task.reporterName,
+        openedAt: task.openedAt,
         labels: labelByTask.get(task.id) ?? [],
         members: peopleByTask.get(task.id) ?? [],
       };
