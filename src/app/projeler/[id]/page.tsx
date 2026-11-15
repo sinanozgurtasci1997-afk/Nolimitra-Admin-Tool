@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { connection } from "next/server";
 import { ProjectBoard } from "@/components/project-board";
 import { Gate, PageFallback } from "@/components/bits";
+import { resolveActor } from "@/lib/access";
 import { withDesk } from "@/lib/gate";
 import { first } from "@/lib/format";
 import { istanbulToday } from "@/lib/dates";
@@ -30,20 +31,21 @@ async function BoardPage({ params, searchParams }: { params: Promise<{ id: strin
   const query = await searchParams;
   const kart = first(query.kart);
   const today = istanbulToday();
-  const result = await withDesk(async () => {
+  const result = await withDesk(async (viewer) => {
     const project = await getProject(id, today);
     if (!project) return null;
+    const actor = await resolveActor(viewer);
     const [people, checks, comments, campaigns] = await Promise.all([
       listPeople(today),
-      listChecks(),
-      listComments(),
+      listChecks(project.id),
+      listComments(project.id),
       listCampaigns(project.companyId ? { companyId: project.companyId } : {}),
     ]);
-    return { project, people, checks, comments, campaigns };
+    return { project, people, checks, comments, campaigns, self: { id: actor.personId ?? "", name: actor.name } };
   });
   if (!result.viewer) return <Gate />;
   if (!result.data) notFound();
-  const { project, people, checks, comments, campaigns } = result.data;
+  const { project, people, checks, comments, campaigns, self } = result.data;
   return (
     <div className="grid gap-4">
       <div>
@@ -53,8 +55,6 @@ async function BoardPage({ params, searchParams }: { params: Promise<{ id: strin
         <h1 className="mt-1 font-heading text-4xl tracking-tight">{project.name}</h1>
         <p className="mt-1 text-sm text-muted-foreground">
           {[project.companyName, project.brandName].filter(Boolean).join(" · ") || "Firmaya bağlı değil"}
-          {" · "}
-          Kartı yazıp Enter. Sütunlar arasında sürükleyin.
         </p>
       </div>
       <ProjectBoard
@@ -86,6 +86,8 @@ async function BoardPage({ params, searchParams }: { params: Promise<{ id: strin
         }))}
         today={today}
         initialCardId={kart}
+        self={self}
+        company={{ id: project.companyId, name: project.companyName, brand: project.brandName }}
       />
     </div>
   );

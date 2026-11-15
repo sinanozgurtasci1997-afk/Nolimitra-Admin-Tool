@@ -207,7 +207,7 @@ function CardBody({
         <ul className="grid gap-1">
           {checks.map((item) => (
             <li key={item.id}>
-              <form action={toggleCheck}>
+              <form action={async (formData) => { await toggleCheck(formData); }}>
                 <input type="hidden" name="id" value={item.id} />
                 <button type="submit" className={item.done ? "text-sm text-muted-foreground line-through" : "text-sm"}>
                   {item.done ? "✓" : "○"} {item.body}

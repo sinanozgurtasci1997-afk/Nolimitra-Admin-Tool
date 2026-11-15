@@ -3,6 +3,7 @@ export type ActionState = {
   done: boolean;
   go?: string;
   secret?: string;
+  id?: string;
 };
 
 export const idleState: ActionState = { error: "", done: false };

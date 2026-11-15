@@ -753,6 +753,7 @@ export type ProjectCard = {
   overdue: boolean;
   archived: boolean;
   campaignId: string;
+  campaignName: string;
   labels: ProjectLabel[];
   members: { id: string; name: string }[];
 };
@@ -885,6 +886,7 @@ export async function getProject(id: string, today: string): Promise<ProjectDeta
         overdue: task.overdue,
         archived: task.archived,
         campaignId: task.campaignId,
+        campaignName: task.campaignName,
         labels: labelByTask.get(task.id) ?? [],
         members: peopleByTask.get(task.id) ?? [],
       };
@@ -943,8 +945,18 @@ export type CardComment = {
 };
 export type CardMember = { taskId: string; personId: string; name: string };
 
-export async function listChecks(): Promise<CheckItem[]> {
-  const rows = await sql<Row>("select * from checklist_items order by sort_order, body limit 800");
+export async function listChecks(projectId = ""): Promise<CheckItem[]> {
+  const rows = await sql<Row>(
+    `select c.* from checklist_items c
+     where ($1 = '' or exists (
+       select 1 from tasks t
+       join project_lists l on l.id = t.list_id
+       where t.id = c.task_id and l.project_id = $1
+     ))
+     order by c.sort_order, c.body
+     limit 400`,
+    [projectId],
+  );
   return rows.map((row) => ({
     id: str(row, "id"),
     taskId: str(row, "task_id"),
@@ -953,14 +965,20 @@ export async function listChecks(): Promise<CheckItem[]> {
   }));
 }
 
-export async function listComments(): Promise<CardComment[]> {
+export async function listComments(projectId = ""): Promise<CardComment[]> {
   const rows = await sql<Row>(
     `select c.*, coalesce(a.name, '') as author_name, coalesce(m.name, '') as mentioned_name
      from task_comments c
      left join people a on a.id = c.author_id
      left join people m on m.id = c.mentioned_id
+     where ($1 = '' or exists (
+       select 1 from tasks t
+       join project_lists l on l.id = t.list_id
+       where t.id = c.task_id and l.project_id = $1
+     ))
      order by c.created_at
-     limit 800`,
+     limit 400`,
+    [projectId],
   );
   return rows.map((row) => ({
     id: str(row, "id"),

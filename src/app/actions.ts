@@ -56,6 +56,16 @@ function saved(go?: string): ActionState {
   return go ? { error: "", done: true, go } : { error: "", done: true };
 }
 
+function finish(form?: FormData, extra?: Pick<ActionState, "id">): ActionState {
+  if (form?.get("quiet") === "1") return { error: "", done: true, ...extra };
+  return { ...saved(), ...extra };
+}
+
+function chosenId(form: FormData, key = "id"): string {
+  const value = String(form.get(key) ?? "").trim();
+  return value && isId(value) ? value : newId();
+}
+
 async function exists(table: "people" | "companies" | "brands" | "campaigns" | "contracts" | "tasks", id: string) {
   if (!id) return true;
   const rows = await sql(`select 1 as ok from ${table} where id = $1`, [id]);
@@ -815,11 +825,12 @@ export async function addComment(_prev: ActionState, form: FormData): Promise<Ac
     if (body.length < 1) return { error: "Yorum boş.", done: false };
     const mentioned = readIdField(form, "mentioned_id", false);
     if (fail(mentioned)) return { error: mentioned.error, done: false };
+    const id = chosenId(form);
     await sql(
-      "insert into task_comments (id, task_id, author_id, mentioned_id, body) values ($1,$2,$3,$4,$5)",
-      [newId(), taskId, actor.personId, mentioned || null, body],
+      "insert into task_comments (id, task_id, author_id, mentioned_id, body) values ($1,$2,$3,$4,$5) on conflict (id) do nothing",
+      [id, taskId, actor.personId, mentioned || null, body],
     );
-    return saved();
+    return finish(form, { id });
   });
 }
 
@@ -829,21 +840,21 @@ export async function addCheck(_prev: ActionState, form: FormData): Promise<Acti
     if (fail(taskId)) return { error: taskId.error, done: false };
     const body = readRequired(form, "body", 180, "Madde");
     if (fail(body)) return { error: body.error, done: false };
+    const id = chosenId(form);
     await sql(
-      "insert into checklist_items (id, task_id, body, sort_order) values ($1,$2,$3,(select coalesce(max(sort_order),0)+1 from checklist_items where task_id = $2))",
-      [newId(), taskId, body],
+      "insert into checklist_items (id, task_id, body, sort_order) values ($1,$2,$3,(select coalesce(max(sort_order),0)+1 from checklist_items where task_id = $2)) on conflict (id) do nothing",
+      [id, taskId, body],
     );
-    return saved();
+    return finish(form, { id });
   });
 }
 
-export async function toggleCheck(form: FormData): Promise<void> {
-  await run(async () => {
+export async function toggleCheck(form: FormData): Promise<ActionState> {
+  return run(async () => {
     const id = readIdField(form, "id", true);
     if (fail(id)) return { error: id.error, done: false };
     await sql("update checklist_items set done = not done where id = $1", [id]);
-    saved();
-    return { error: "", done: true };
+    return finish(form);
   });
 }
 
@@ -864,7 +875,7 @@ export async function addMember(_prev: ActionState, form: FormData): Promise<Act
        on conflict do nothing`,
       [taskId, personId],
     );
-    return saved();
+    return finish(form);
   });
 }
 
@@ -898,7 +909,7 @@ export async function saveWorkRecord(_prev: ActionState, form: FormData): Promis
          where id=$1`,
         [tasks[0].campaign_id, service, platform, name, period, budget, spend, resultLabel, resultValue],
       );
-      return saved();
+      return finish(form, { id: tasks[0].campaign_id });
     }
     const id = newId();
     await sql(
@@ -907,7 +918,7 @@ export async function saveWorkRecord(_prev: ActionState, form: FormData): Promis
       [id, companyId, service, platform, name, period, budget, spend, resultLabel, resultValue],
     );
     await sql("update tasks set campaign_id = $2 where id = $1", [taskId, id]);
-    return saved();
+    return finish(form, { id });
   });
 }
 
@@ -1002,7 +1013,7 @@ export async function quickAddCard(form: FormData): Promise<ActionState> {
     );
     if (!lists[0]) return { error: "Liste bulunamadı.", done: false };
     const list = lists[0];
-    const id = newId();
+    const id = chosenId(form);
     await sql(
       `insert into tasks (
         id, title, company_id, brand_id, service, list_id, column_key, assignee_id, reporter_id, sort_order, is_sample
@@ -1010,7 +1021,7 @@ export async function quickAddCard(form: FormData): Promise<ActionState> {
         $1,$2,$3,$4,$5,$6,'todo',$7,$7,
         (select coalesce(max(sort_order), 0) + 1 from tasks where list_id = $6),
         false
-      )`,
+      ) on conflict (id) do nothing`,
       [id, title, list.company_id, list.brand_id, list.service, listId, actor.personId],
     );
     if (actor.personId) {
@@ -1020,7 +1031,7 @@ export async function quickAddCard(form: FormData): Promise<ActionState> {
         [list.project_id, actor.personId],
       );
     }
-    return saved();
+    return finish(form, { id });
   });
 }
 
@@ -1029,7 +1040,7 @@ export async function moveCard(id: string, listId: string): Promise<ActionState>
     if (!isId(id) || !isId(listId)) return { error: "Kart taşınamadı.", done: false };
     const current = await sql<{ list_id: string | null }>("select list_id from tasks where id = $1", [id]);
     if (!current[0]) return { error: "Kart bulunamadı.", done: false };
-    if (current[0].list_id === listId) return saved();
+    if (current[0].list_id === listId) return { error: "", done: true };
     const lists = await sql<{ name: string }>("select name from project_lists where id = $1", [listId]);
     if (!lists[0]) return { error: "Liste bulunamadı.", done: false };
     await sql(
@@ -1047,7 +1058,7 @@ export async function moveCard(id: string, listId: string): Promise<ActionState>
       actorName(viewer),
       `Liste: ${lists[0].name}.`,
     ]);
-    return saved();
+    return { error: "", done: true };
   });
 }
 
@@ -1059,7 +1070,7 @@ export async function renameList(form: FormData): Promise<ActionState> {
     if (fail(name)) return { error: name.error, done: false };
     const updated = await sql("update project_lists set name = $2 where id = $1 returning id", [id, name]);
     if (!updated.length) return { error: "Liste bulunamadı.", done: false };
-    return saved();
+    return finish(form);
   });
 }
 
@@ -1071,12 +1082,14 @@ export async function addList(_prev: ActionState, form: FormData): Promise<Actio
     if (fail(name)) return { error: name.error, done: false };
     const projects = await sql("select id from projects where id = $1", [projectId]);
     if (!projects.length) return { error: "Proje bulunamadı.", done: false };
+    const id = chosenId(form);
     await sql(
       `insert into project_lists (id, project_id, name, sort_order)
-       values ($1,$2,$3,(select coalesce(max(sort_order), 0) + 1 from project_lists where project_id = $2))`,
-      [newId(), projectId, name],
+       values ($1,$2,$3,(select coalesce(max(sort_order), 0) + 1 from project_lists where project_id = $2))
+       on conflict (id) do nothing`,
+      [id, projectId, name],
     );
-    return saved();
+    return finish(form, { id });
   });
 }
 
@@ -1095,15 +1108,15 @@ async function setArchived(form: FormData, archived: boolean, viewer: Viewer): P
     actorName(viewer),
     archived ? "Arşive alındı." : "Arşivden çıkarıldı.",
   ]);
-  return saved();
+  return finish(form);
 }
 
-export async function archiveCard(form: FormData): Promise<void> {
-  await run(async (viewer) => setArchived(form, true, viewer));
+export async function archiveCard(form: FormData): Promise<ActionState> {
+  return run(async (viewer) => setArchived(form, true, viewer));
 }
 
-export async function restoreCard(form: FormData): Promise<void> {
-  await run(async (viewer) => setArchived(form, false, viewer));
+export async function restoreCard(form: FormData): Promise<ActionState> {
+  return run(async (viewer) => setArchived(form, false, viewer));
 }
 
 export async function setDue(_prev: ActionState, form: FormData): Promise<ActionState> {
@@ -1114,7 +1127,7 @@ export async function setDue(_prev: ActionState, form: FormData): Promise<Action
     if (fail(due)) return { error: due.error, done: false };
     const updated = await sql("update tasks set due_date = $2, updated_at = now() where id = $1 returning id", [id, due || null]);
     if (!updated.length) return { error: "Kart bulunamadı.", done: false };
-    return saved();
+    return finish(form);
   });
 }
 
@@ -1139,17 +1152,20 @@ export async function createLabel(_prev: ActionState, form: FormData): Promise<A
       );
       if (!owned.length) return { error: "Kart bu projede değil.", done: false };
     }
-    const id = newId();
-    await sql("insert into labels (id, project_id, name, color) values ($1,$2,$3,$4)", [id, projectId, name, color]);
+    const id = chosenId(form);
+    await sql(
+      "insert into labels (id, project_id, name, color) values ($1,$2,$3,$4) on conflict (id) do nothing",
+      [id, projectId, name, color],
+    );
     if (taskId) {
       await sql("insert into task_labels (task_id, label_id) values ($1,$2) on conflict do nothing", [taskId, id]);
     }
-    return saved();
+    return finish(form, { id });
   });
 }
 
-export async function toggleLabel(form: FormData): Promise<void> {
-  await run(async () => {
+export async function toggleLabel(form: FormData): Promise<ActionState> {
+  return run(async () => {
     const taskId = readIdField(form, "task_id", true);
     const labelId = readIdField(form, "label_id", true);
     if (fail(taskId)) return { error: taskId.error, done: false };
@@ -1168,12 +1184,46 @@ export async function toggleLabel(form: FormData): Promise<void> {
     } else {
       await sql("insert into task_labels (task_id, label_id) values ($1,$2)", [taskId, labelId]);
     }
-    return saved();
+    return finish(form);
   });
 }
 
-export async function addProjectMember(form: FormData): Promise<void> {
-  await run(async () => {
+export async function saveCardText(form: FormData): Promise<ActionState> {
+  return run(async () => {
+    const id = readIdField(form, "task_id", true);
+    if (fail(id)) return { error: id.error, done: false };
+    const title = readRequired(form, "title", 180, "Kart");
+    if (fail(title)) return { error: title.error, done: false };
+    const description = readNotes(form, "description");
+    const updated = await sql(
+      "update tasks set title = $2, description = $3, updated_at = now() where id = $1 returning id",
+      [id, title, description],
+    );
+    if (!updated.length) return { error: "Kart bulunamadı.", done: false };
+    return finish(form);
+  });
+}
+
+export async function removeMember(form: FormData): Promise<ActionState> {
+  return run(async () => {
+    const taskId = readIdField(form, "task_id", true);
+    const personId = readIdField(form, "person_id", true);
+    if (fail(taskId)) return { error: taskId.error, done: false };
+    if (fail(personId)) return { error: personId.error, done: false };
+    await sql("delete from task_members where task_id = $1 and person_id = $2", [taskId, personId]);
+    await sql(
+      `update tasks set assignee_id = (
+         select person_id from task_members where task_id = $1 limit 1
+       ), updated_at = now()
+       where id = $1 and assignee_id = $2`,
+      [taskId, personId],
+    );
+    return finish(form);
+  });
+}
+
+export async function addProjectMember(form: FormData): Promise<ActionState> {
+  return run(async () => {
     const projectId = readIdField(form, "project_id", true);
     const personId = readIdField(form, "person_id", true);
     if (fail(projectId)) return { error: projectId.error, done: false };
@@ -1185,6 +1235,6 @@ export async function addProjectMember(form: FormData): Promise<void> {
       "insert into project_members (project_id, person_id) values ($1,$2) on conflict do nothing",
       [projectId, personId],
     );
-    return saved();
+    return finish(form);
   });
 }
