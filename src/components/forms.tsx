@@ -189,8 +189,22 @@ export function CompanyFields({
   };
 }) {
   const [tab, setTab] = useState<(typeof COMPANY_TABS)[number]["id"]>("kimlik");
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const form = root.current?.closest("form");
+    if (!form) return;
+    function onInvalid(event: Event) {
+      const name = (event.target as HTMLInputElement | null)?.name;
+      if (!name) return;
+      if (["name", "legal_name", "tax_no", "tax_office", "sector", "status"].includes(name)) setTab("kimlik");
+      else if (["contact_name", "email", "phone", "city", "website", "address"].includes(name)) setTab("iletisim");
+      else setTab("not");
+    }
+    form.addEventListener("invalid", onInvalid, true);
+    return () => form.removeEventListener("invalid", onInvalid, true);
+  }, []);
   return (
-    <>
+    <div ref={root} className="grid gap-3">
       {company ? <input type="hidden" name="id" value={company.id} /> : null}
       <div role="tablist" className="flex gap-1 rounded-full bg-muted p-1">
         {COMPANY_TABS.map((item) => (
@@ -206,7 +220,7 @@ export function CompanyFields({
           </button>
         ))}
       </div>
-      <div hidden={tab !== "kimlik"} className="grid gap-3">
+      <div className={tab === "kimlik" ? "grid gap-3" : "sr-only"}>
         <Field label="Firma adı">
           <Input name="name" required defaultValue={company?.name} maxLength={120} />
         </Field>
@@ -236,7 +250,7 @@ export function CompanyFields({
           </Field>
         </div>
       </div>
-      <div hidden={tab !== "iletisim"} className="grid gap-3">
+      <div className={tab === "iletisim" ? "grid gap-3" : "sr-only"}>
         <Field label="İlgili kişi">
           <Input name="contact_name" defaultValue={company?.contactName} maxLength={120} />
         </Field>
@@ -260,12 +274,12 @@ export function CompanyFields({
           <Input name="address" defaultValue={company?.address} maxLength={240} />
         </Field>
       </div>
-      <div hidden={tab !== "not"} className="grid gap-3">
+      <div className={tab === "not" ? "grid gap-3" : "sr-only"}>
         <Field label="Not">
           <Textarea name="notes" defaultValue={company?.notes} />
         </Field>
       </div>
-    </>
+    </div>
   );
 }
 
@@ -779,19 +793,25 @@ export function RevenueRecord({
   const [fee, setFee] = useState(String(expected));
   const [bill, setBill] = useState(String(invoiced));
   const [paid, setPaid] = useState(String(collected));
+  const billNow = useRef(bill);
+
+  function writeBill(value: string) {
+    billNow.current = value;
+    setBill(value);
+  }
 
   function go(next: (typeof REVENUE_STEPS)[number]["id"]) {
     const due = Number(fee) || 0;
-    const invoicedNow = Number(bill) || 0;
+    const invoicedNow = Number(billNow.current) || 0;
     setStep(next);
     if (next === "planned") {
-      setBill("0");
+      writeBill("0");
       setPaid("0");
     } else if (next === "invoiced") {
-      setBill(String(due));
+      writeBill(String(due));
     } else if (next === "collected") {
       const amount = invoicedNow || due;
-      setBill(String(amount));
+      writeBill(String(amount));
       setPaid(String(amount));
     }
   }
@@ -818,7 +838,7 @@ export function RevenueRecord({
           <Input name="expected_amount" inputMode="decimal" value={fee} onChange={(event) => setFee(event.target.value)} />
         </Field>
         <Field label="Faturalanan">
-          <Input name="invoiced_amount" inputMode="decimal" value={bill} onChange={(event) => setBill(event.target.value)} />
+          <Input name="invoiced_amount" inputMode="decimal" value={bill} onChange={(event) => writeBill(event.target.value)} />
         </Field>
         <Field label="Tahsil">
           <Input name="collected_amount" inputMode="decimal" value={paid} onChange={(event) => setPaid(event.target.value)} />
