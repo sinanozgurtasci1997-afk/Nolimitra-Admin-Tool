@@ -39,6 +39,7 @@ import {
   readDay,
   readIdField,
   readMoney,
+  cleanMultiline,
   readNotes,
   readOptional,
   readPeriod,
@@ -1039,6 +1040,7 @@ export async function createProject(_prev: ActionState, form: FormData): Promise
     if (!actor.personId) return { error: "Pano açmak için ekip kaydın olmalı.", done: false };
     const name = readRequired(form, "name", 120, "Proje adı");
     if (fail(name)) return { error: name.error, done: false };
+    const description = cleanMultiline(String(form.get("description") ?? ""), 400);
     let companyId = readIdField(form, "company_id", false);
     if (fail(companyId)) return { error: companyId.error, done: false };
     const brandId = readIdField(form, "brand_id", false);
@@ -1051,9 +1053,10 @@ export async function createProject(_prev: ActionState, form: FormData): Promise
       companyId = companyId || brands[0].company_id;
     }
     const id = newId();
-    await sql("insert into projects (id, name, company_id, brand_id, is_sample) values ($1,$2,$3,$4,false)", [
+    await sql("insert into projects (id, name, description, company_id, brand_id, is_sample) values ($1,$2,$3,$4,$5,false)", [
       id,
       name,
+      description,
       companyId || null,
       brandId || null,
     ]);

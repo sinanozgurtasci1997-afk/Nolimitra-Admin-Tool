@@ -739,6 +739,8 @@ export type ProjectSummary = {
   companyName: string;
   brandId: string;
   brandName: string;
+  description: string;
+  lists: string[];
   listCount: number;
   openCount: number;
 };
@@ -770,6 +772,7 @@ export type ProjectCard = {
 export type ProjectDetail = {
   id: string;
   name: string;
+  description: string;
   companyId: string;
   companyName: string;
   brandId: string;
@@ -790,6 +793,10 @@ export async function listProjects(companyId: string, access: Access): Promise<P
     `select p.*,
       coalesce(c.name, '') as company_name,
       coalesce(b.name, '') as brand_name,
+      coalesce((
+        select string_agg(l.name, chr(30) order by l.sort_order, l.name)
+        from project_lists l where l.project_id = p.id
+      ), '') as list_names,
       (select count(*) from project_lists l where l.project_id = p.id) as list_count,
       (select count(*) from tasks t
         join project_lists l on l.id = t.list_id
@@ -810,6 +817,8 @@ export async function listProjects(companyId: string, access: Access): Promise<P
     companyName: str(row, "company_name"),
     brandId: str(row, "brand_id"),
     brandName: str(row, "brand_name"),
+    description: str(row, "description"),
+    lists: str(row, "list_names").split(String.fromCharCode(30)).filter(Boolean),
     listCount: num(row, "list_count"),
     openCount: num(row, "open_count"),
   }));
@@ -917,6 +926,7 @@ export async function getProject(id: string, today: string, access: Access): Pro
   return {
     id: str(project, "id"),
     name: str(project, "name"),
+    description: str(project, "description"),
     companyId: str(project, "company_id"),
     companyName: str(project, "company_name"),
     brandId: str(project, "brand_id"),

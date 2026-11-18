@@ -37,32 +37,47 @@ export function ProjectOpen({
   }, [pending, router, state.done, state.go]);
 
   return (
-    <form action={action} className="grid gap-2 rounded-2xl border bg-card p-3 md:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1fr)_auto] md:items-center">
-      <Input name="name" placeholder="Pano adı" aria-label="Pano adı" required autoFocus />
-      <Select name="company_id" value={company} onChange={(event) => setCompany(event.target.value)} aria-label="Firma">
-        <option value="">Ajans içi</option>
-        {companies.map((item) => (
-          <option key={item.id} value={item.id}>
-            {item.name}
-          </option>
-        ))}
-      </Select>
-      <Select key={company} name="brand_id" defaultValue="" aria-label="Marka">
-        <option value="">Marka yok</option>
-        {visible.map((brand) => (
-          <option key={brand.id} value={brand.id}>
-            {brand.name}
-          </option>
-        ))}
-      </Select>
-      <Button type="submit" disabled={pending}>
-        {pending ? "Açılıyor…" : "Aç"}
-      </Button>
-      {state.error ? (
-        <p role="alert" className="text-sm text-destructive md:col-span-4">
-          {state.error}
-        </p>
-      ) : null}
+    <form action={action} className="grid gap-3 rounded-2xl border bg-card p-4">
+      <div>
+        <h2 className="font-heading text-xl">Yeni pano</h2>
+        <p className="mt-1 text-sm text-muted-foreground">Ad ve kısa tanım. Listeler pano açılınca gelir.</p>
+      </div>
+      <Input name="name" placeholder="Pano adı" aria-label="Pano adı" required />
+      <textarea
+        name="description"
+        rows={2}
+        placeholder="Bu pano ne için?"
+        aria-label="Tanım"
+        className="w-full resize-none rounded-lg border bg-background px-3 py-2 text-sm outline-none"
+      />
+      <div className="grid gap-2 sm:grid-cols-2">
+        <Select name="company_id" value={company} onChange={(event) => setCompany(event.target.value)} aria-label="Firma">
+          <option value="">Ajans içi</option>
+          {companies.map((item) => (
+            <option key={item.id} value={item.id}>
+              {item.name}
+            </option>
+          ))}
+        </Select>
+        <Select key={company} name="brand_id" defaultValue="" aria-label="Marka">
+          <option value="">Marka yok</option>
+          {visible.map((brand) => (
+            <option key={brand.id} value={brand.id}>
+              {brand.name}
+            </option>
+          ))}
+        </Select>
+      </div>
+      <div className="flex items-center gap-3">
+        <Button type="submit" disabled={pending}>
+          {pending ? "Açılıyor…" : "Panoyu aç"}
+        </Button>
+        {state.error ? (
+          <p role="alert" className="text-sm text-destructive">
+            {state.error}
+          </p>
+        ) : null}
+      </div>
     </form>
   );
 }

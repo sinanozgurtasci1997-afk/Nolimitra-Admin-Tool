@@ -53,8 +53,8 @@ async function BoardPage({ params, searchParams }: { params: Promise<{ id: strin
   const { project, checks, notes, comments, campaigns, activity, visible, self } = result.data;
   const members = project.members.map((person) => ({ id: person.id, name: person.name }));
   return (
-    <div className="grid gap-4">
-      <div>
+    <div className="flex flex-col gap-3 md:-mx-8 md:-my-8 md:h-[calc(100dvh-3.5rem)] md:px-6 md:pt-4 md:pb-3">
+      <div className="shrink-0">
         <PageTitle title={project.name} />
         <Link href={project.companyId ? `/projeler?firma=${project.companyId}` : "/projeler"} className="text-sm text-muted-foreground underline">
           Projeler
@@ -71,6 +71,7 @@ async function BoardPage({ params, searchParams }: { params: Promise<{ id: strin
         <p className="mt-1 text-sm text-muted-foreground">
           {[project.companyName, project.brandName].filter(Boolean).join(" · ") || "Ajans içi"}
         </p>
+        {project.description ? <p className="mt-1 max-w-2xl text-sm text-muted-foreground">{project.description}</p> : null}
       </div>
       <ProjectBoard
         projectId={project.id}

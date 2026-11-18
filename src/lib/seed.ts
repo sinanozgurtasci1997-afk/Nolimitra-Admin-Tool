@@ -484,6 +484,7 @@ export async function insertSample() {
   await put("labels", { id: "lb_onay", project_id: "pr_nora", name: "Onay", color: "gold" });
   await put("labels", { id: "lb_lansman", project_id: "pr_nora", name: "Lansman", color: "copper" });
   await put("labels", { id: "lb_teknik", project_id: "pr_nora", name: "Teknik", color: "ink" });
+  await sql("update projects set description = 'Nora için SEO, site ve performans işleri.' where id = 'pr_nora'");
   await sql("update tasks set list_id = 'pl_nora_seo' where id in ('t_nora_sema', 't_nora_link')");
   await sql("update tasks set start_date = '2026-11-18' where id = 't_nora_sema'");
   await sql("update tasks set list_id = 'pl_nora_web' where id = 't_nora_men'");
@@ -536,6 +537,7 @@ export async function insertSample() {
     is_sample: true,
   });
   await sql("insert into task_members (task_id, person_id) values ('t_ajans_toplanti', 'p_ece') on conflict do nothing");
+  await sql("update projects set description = 'Stüdyonun kendi iç işleri.' where id = 'pr_ajans'");
   await sql("insert into project_links (left_id, right_id) values ('pr_ajans', 'pr_nora') on conflict do nothing");
   const cardPeople = [
     ["t_nora_kreatif", "p_ece"],

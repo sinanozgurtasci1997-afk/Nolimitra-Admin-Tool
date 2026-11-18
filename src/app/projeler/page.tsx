@@ -61,10 +61,12 @@ async function ProjectsPage({ searchParams }: { searchParams: Search }) {
       ) : null}
       <ProjectSection title="Bana atananlar" empty="Sana açık kart yok.">
         {mine.map((card) => (
-          <Link key={card.id} href={`/projeler/${card.projectId}?kart=${card.id}`} className="rounded-2xl border bg-card p-4 hover:border-copper">
-            <p className="text-[11px] uppercase tracking-[0.14em] text-muted-foreground">{card.projectName}</p>
-            <h2 className="mt-1 font-heading text-2xl tracking-tight">{card.title}</h2>
-            <p className="mt-3 text-sm text-muted-foreground">{card.due ? card.due : "Tarih yok"}</p>
+          <Link key={card.id} href={`/projeler/${card.projectId}?kart=${card.id}`} className="flex flex-col justify-between gap-3 rounded-2xl border bg-card p-4 hover:border-copper">
+            <span>
+              <span className="text-xs text-muted-foreground">{card.projectName}</span>
+              <span className="mt-1 block font-heading text-xl leading-tight">{card.title}</span>
+            </span>
+            <span className={card.overdue ? "text-sm text-destructive" : "text-sm text-muted-foreground"}>{card.due ? shortDay(card.due) : "Tarih yok"}</span>
           </Link>
         ))}
       </ProjectSection>
@@ -92,17 +94,46 @@ function ProjectSection({ title, empty, children }: { title: string; empty: stri
   );
 }
 
-function ProjectCardLink({ project }: { project: { id: string; name: string; companyName: string; brandName: string; openCount: number; listCount: number } }) {
+function ProjectCardLink({
+  project,
+}: {
+  project: {
+    id: string;
+    name: string;
+    description: string;
+    companyName: string;
+    brandName: string;
+    lists: string[];
+    openCount: number;
+  };
+}) {
+  const place = [project.companyName || "Ajans", project.brandName].filter(Boolean).join(" · ");
   return (
-    <Link href={`/projeler/${project.id}`} className="rounded-2xl border bg-card p-4 hover:border-copper">
-      <p className="text-[11px] uppercase tracking-[0.14em] text-muted-foreground">
-        {project.companyName || "Ajans"}
-        {project.brandName ? ` · ${project.brandName}` : ""}
-      </p>
-      <h2 className="mt-1 font-heading text-2xl tracking-tight">{project.name}</h2>
-      <p className="mt-3 text-sm text-muted-foreground">
-        {project.openCount} açık kart · {project.listCount} liste
-      </p>
+    <Link href={`/projeler/${project.id}`} className="flex flex-col overflow-hidden rounded-2xl border bg-card hover:border-copper">
+      <span className={project.companyName ? "h-1.5 bg-copper" : "h-1.5 bg-pine"} />
+      <span className="flex flex-1 flex-col gap-3 p-4">
+        <span>
+          <span className="text-xs text-muted-foreground">{place}</span>
+          <span className="mt-1 block font-heading text-xl leading-tight">{project.name}</span>
+          {project.description ? <span className="mt-2 line-clamp-2 block text-sm text-muted-foreground">{project.description}</span> : null}
+        </span>
+        {project.lists.length > 0 ? (
+          <span className="flex flex-wrap gap-1">
+            {project.lists.slice(0, 4).map((name) => (
+              <span key={name} className="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
+                {name}
+              </span>
+            ))}
+          </span>
+        ) : null}
+        <span className="mt-auto text-sm text-muted-foreground">{project.openCount} açık kart</span>
+      </span>
     </Link>
   );
+}
+
+function shortDay(iso: string) {
+  const months = ["Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara"];
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
+  return `${Number(iso.slice(8, 10))} ${months[Number(iso.slice(5, 7)) - 1] ?? ""}`;
 }

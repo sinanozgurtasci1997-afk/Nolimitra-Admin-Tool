@@ -421,15 +421,15 @@ export function ProjectBoard({
   }
 
   return (
-    <div className="grid gap-3">
+    <div className="flex min-h-0 flex-1 flex-col gap-3">
       {canWrite ? null : <p className="text-sm text-muted-foreground">Okuma</p>}
-      <div className="flex gap-2 overflow-x-auto pb-1">
+      <div className="flex shrink-0 flex-wrap gap-2">
         <input
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           placeholder="Kart ara"
           aria-label="Kart ara"
-          className="h-8 w-36 shrink-0 rounded-full border bg-card px-3 text-sm outline-none"
+          className="h-8 w-full rounded-full border bg-card px-3 text-sm outline-none sm:w-40"
         />
         <FilterChip
           pressed={!labelId && !personId && !dueFilter && !query}
@@ -476,14 +476,14 @@ export function ProjectBoard({
       {analysis ? (
         <Analysis lists={board.lists} labels={board.labels} cards={openCards} today={today} onOpen={setOpenId} />
       ) : null}
-      <div className="flex items-start gap-3 overflow-x-auto pb-3">
+      <div className="flex min-h-0 flex-1 items-start gap-3 overflow-x-auto pb-1">
         {board.lists.map((list) => {
           const column = visible.filter((item) => item.listId === list.id);
           return (
             <section
               key={list.id}
               className={cn(
-                "flex w-72 shrink-0 flex-col rounded-2xl bg-muted/70",
+                "flex h-[68dvh] w-72 shrink-0 flex-col rounded-xl bg-muted/70 md:h-full md:max-h-full",
                 dropAt?.listId === list.id && dropAt.beforeId === "" && "ring-2 ring-copper",
               )}
               onDragOver={(event) => {
@@ -498,7 +498,7 @@ export function ProjectBoard({
                 if (id) place(id, list.id, "");
               }}
             >
-              <header className="flex items-center gap-2 px-3 pt-3">
+              <header className="flex shrink-0 items-center gap-2 px-3 pt-3">
                 <ListName id={list.id} name={list.name} locked={!canWrite} onRename={rename} />
                 <span className="text-xs tabular-nums text-muted-foreground">{column.length}</span>
                 <button
@@ -514,7 +514,7 @@ export function ProjectBoard({
                   ···
                 </button>
               </header>
-              <div className="grid gap-2 p-2">
+              <div className="grid min-h-0 flex-1 content-start gap-2 overflow-y-auto p-2">
                 {column.map((item) => (
                   <CardFace
                     key={item.id}
@@ -565,7 +565,9 @@ export function ProjectBoard({
             </section>
           );
         })}
-        <ListComposer locked={!canWrite} onAdd={createList} />
+        <div className="self-start">
+          <ListComposer locked={!canWrite} onAdd={createList} />
+        </div>
       </div>
       {listMenu ? (
         <ListMenu
@@ -965,7 +967,6 @@ function CardFace({
 }) {
   const mine = checks.filter((item) => item.taskId === card.id);
   const done = mine.filter((item) => item.done).length;
-  const owners = [...new Map(mine.filter((item) => item.assigneeId).map((item) => [item.assigneeId, item.assigneeName])).entries()];
   const noteCount = comments.filter((item) => item.taskId === card.id).length;
   const [draft, setDraft] = useState(card.title);
   return (
@@ -1077,13 +1078,12 @@ function CardFace({
               })}
           </ul>
         ) : null}
-        <div className="flex min-w-0 flex-wrap items-center gap-1 text-[11px]">
-          {card.brandName ? <span className="text-muted-foreground">{card.brandName}</span> : null}
+        <div className="flex min-w-0 items-center gap-1 text-[11px]">
           {card.start || card.due ? (
             <span
               title={dateSpanTitle(card.start, card.due, today)}
               className={cn(
-                "rounded px-1.5 py-0.5 font-medium",
+                "shrink-0 rounded px-1.5 py-0.5 font-medium",
                 card.done
                   ? "bg-emerald-700/15 text-emerald-800"
                   : card.overdue
@@ -1097,28 +1097,20 @@ function CardFace({
             </span>
           ) : null}
           {mine.length > 0 ? (
-            <span className={cn("inline-flex max-w-full items-center gap-1 rounded px-1.5 py-0.5", done === mine.length ? "bg-emerald-700/10 text-emerald-800" : "bg-muted text-muted-foreground")}>
+            <span className={cn("inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5", done === mine.length ? "bg-emerald-700/10 text-emerald-800" : "bg-muted text-muted-foreground")}>
               {done}/{mine.length}
-              {owners.slice(0, 3).map(([id, name]) => (
-                <Avatar key={id} name={name} title={name} small />
+            </span>
+          ) : null}
+          {noteCount > 0 ? <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-muted-foreground">{noteCount}</span> : null}
+          <span className="min-w-0 flex-1 truncate text-muted-foreground">{work?.name || card.brandName}</span>
+          {card.members.length > 0 ? (
+            <span className="flex shrink-0 -space-x-1">
+              {card.members.slice(0, 3).map((person) => (
+                <Avatar key={person.id} name={person.name} title={person.name} small />
               ))}
             </span>
           ) : null}
-          {noteCount > 0 ? <span className="rounded bg-muted px-1.5 py-0.5 text-muted-foreground">{noteCount} not</span> : null}
-          {card.reporterName ? <span className="text-muted-foreground">{card.reporterName.split(" ")[0]} açtı</span> : null}
-          {work ? (
-            <span title={work.name} className="max-w-full min-w-0 truncate rounded bg-muted px-1.5 py-0.5 text-muted-foreground">
-              {work.name}
-            </span>
-          ) : null}
         </div>
-        {card.members.length > 0 ? (
-          <div className="flex justify-end -space-x-1">
-            {card.members.slice(0, 4).map((person) => (
-              <Avatar key={person.id} name={person.name} title={person.name} />
-            ))}
-          </div>
-        ) : null}
       </div>
     </article>
   );
@@ -2068,14 +2060,14 @@ function Composer({ openToken, locked, onAdd }: { openToken: number; locked?: bo
   }
   if (!open) {
     return (
-      <button type="button" disabled={locked} className="mx-2 mb-2 rounded-lg px-2 py-1.5 text-left text-sm text-muted-foreground hover:bg-card disabled:opacity-40" onClick={() => setOpen(true)}>
+      <button type="button" disabled={locked} className="mx-2 mb-2 shrink-0 rounded-lg px-2 py-1.5 text-left text-sm text-muted-foreground hover:bg-card disabled:opacity-40" onClick={() => setOpen(true)}>
         + Kart ekle
       </button>
     );
   }
   return (
     <form
-      className="mx-2 mb-2 grid gap-2 rounded-xl bg-card p-2 shadow-sm"
+      className="mx-2 mb-2 grid shrink-0 gap-2 rounded-xl bg-card p-2 shadow-sm"
       onSubmit={(event) => {
         event.preventDefault();
         const next = title.trim();
