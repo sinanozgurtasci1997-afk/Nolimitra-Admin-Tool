@@ -39,8 +39,6 @@ import {
   PRIORITY_LABEL,
   PROVIDERS,
   PROVIDER_LABEL,
-  REVENUE_STATUSES,
-  REVENUE_STATUS_LABEL,
   ROLES,
   ROLE_LABEL,
   SERVICES,
@@ -658,12 +656,32 @@ function ServiceSelect({ value, allowEmpty = false }: { value?: string; allowEmp
   );
 }
 
-export function ExpenseDialog({ companies, period }: { companies: Choice[]; period: string }) {
+export type ExpenseDraft = {
+  id: string;
+  category: string;
+  vendor: string;
+  amount: number;
+  status: string;
+  service: string;
+  companyId: string;
+  notes: string;
+};
+
+export function ExpenseFields({
+  period,
+  companies,
+  expense,
+}: {
+  period: string;
+  companies: Choice[];
+  expense?: ExpenseDraft;
+}) {
   return (
-    <FormDialog label="Gider ekle" title="Yeni gider" action={saveExpense} submitLabel="Gideri kaydet">
+    <>
       <input type="hidden" name="period" value={period} />
+      {expense ? <input type="hidden" name="id" value={expense.id} /> : null}
       <Field label="Kalem">
-        <Select name="category" defaultValue="diger">
+        <Select name="category" defaultValue={expense?.category ?? "diger"}>
           {EXPENSE_CATEGORIES.map((category) => (
             <option key={category} value={category}>
               {EXPENSE_CATEGORY_LABEL[category]}
@@ -672,14 +690,14 @@ export function ExpenseDialog({ companies, period }: { companies: Choice[]; peri
         </Select>
       </Field>
       <Field label="Kime">
-        <Input name="vendor" maxLength={120} />
+        <Input name="vendor" maxLength={120} defaultValue={expense?.vendor} />
       </Field>
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Tutar">
-          <Input name="amount" inputMode="decimal" required defaultValue="0" />
+          <Input name="amount" inputMode="decimal" required defaultValue={String(expense?.amount ?? 0)} />
         </Field>
         <Field label="Durum">
-          <Select name="status" defaultValue="planned">
+          <Select name="status" defaultValue={expense?.status ?? "planned"}>
             {EXPENSE_STATUSES.map((status) => (
               <option key={status} value={status}>
                 {EXPENSE_STATUS_LABEL[status]}
@@ -689,10 +707,10 @@ export function ExpenseDialog({ companies, period }: { companies: Choice[]; peri
         </Field>
       </div>
       <Field label="Hizmet">
-        <ServiceSelect allowEmpty value="" />
+        <ServiceSelect allowEmpty value={expense?.service ?? ""} />
       </Field>
       <Field label="Firma">
-        <Select name="company_id" defaultValue="">
+        <Select name="company_id" defaultValue={expense?.companyId ?? ""}>
           <option value="">Ajans geneli</option>
           {companies.map((item) => (
             <option key={item.id} value={item.id}>
@@ -702,13 +720,47 @@ export function ExpenseDialog({ companies, period }: { companies: Choice[]; peri
         </Select>
       </Field>
       <Field label="Not">
-        <Textarea name="notes" />
+        <Textarea name="notes" defaultValue={expense?.notes} />
       </Field>
+    </>
+  );
+}
+
+export function ExpenseDialog({ companies, period }: { companies: Choice[]; period: string }) {
+  return (
+    <FormDialog label="Gider ekle" title="Yeni gider" action={saveExpense} submitLabel="Gideri kaydet">
+      <ExpenseFields period={period} companies={companies} />
     </FormDialog>
   );
 }
 
-export function RevenueForm({
+export function ExpenseEdit({
+  period,
+  companies,
+  expense,
+}: {
+  period: string;
+  companies: Choice[];
+  expense: ExpenseDraft;
+}) {
+  return (
+    <div className="grid gap-6">
+      <BoundForm action={saveExpense} submitLabel="Gideri güncelle">
+        <ExpenseFields period={period} companies={companies} expense={expense} />
+      </BoundForm>
+      <DeleteExpense id={expense.id} />
+    </div>
+  );
+}
+
+const REVENUE_STEPS = [
+  { id: "planned", name: "Plan" },
+  { id: "invoiced", name: "Faturalandı" },
+  { id: "partial", name: "Kısmi" },
+  { id: "collected", name: "Tahsil" },
+] as const;
+
+export function RevenueRecord({
   id,
   expected,
   invoiced,
@@ -723,27 +775,53 @@ export function RevenueForm({
   status: string;
   notes: string;
 }) {
+  const [step, setStep] = useState(status);
+  const [fee, setFee] = useState(String(expected));
+  const [bill, setBill] = useState(String(invoiced));
+  const [paid, setPaid] = useState(String(collected));
+
+  function go(next: (typeof REVENUE_STEPS)[number]["id"]) {
+    const due = Number(fee) || 0;
+    const invoicedNow = Number(bill) || 0;
+    setStep(next);
+    if (next === "planned") {
+      setBill("0");
+      setPaid("0");
+    } else if (next === "invoiced") {
+      setBill(String(due));
+    } else if (next === "collected") {
+      const amount = invoicedNow || due;
+      setBill(String(amount));
+      setPaid(String(amount));
+    }
+  }
+
   return (
     <BoundForm action={saveRevenue} submitLabel="Satırı kaydet">
       <input type="hidden" name="id" value={id} />
-      <div className="grid gap-2 sm:grid-cols-4">
+      <input type="hidden" name="status" value={step} />
+      <div className="flex flex-wrap gap-1" role="group" aria-label="Kayıt adımı">
+        {REVENUE_STEPS.map((item, index) => (
+          <button
+            key={item.id}
+            type="button"
+            aria-pressed={step === item.id}
+            onClick={() => go(item.id)}
+            className={step === item.id ? "rounded-full bg-foreground px-3 py-1 text-xs text-background" : "rounded-full bg-muted px-3 py-1 text-xs"}
+          >
+            {index + 1}. {item.name}
+          </button>
+        ))}
+      </div>
+      <div className="grid gap-2 sm:grid-cols-3">
         <Field label="Kesilecek">
-          <Input name="expected_amount" inputMode="decimal" defaultValue={String(expected)} />
+          <Input name="expected_amount" inputMode="decimal" value={fee} onChange={(event) => setFee(event.target.value)} />
         </Field>
         <Field label="Faturalanan">
-          <Input name="invoiced_amount" inputMode="decimal" defaultValue={String(invoiced)} />
+          <Input name="invoiced_amount" inputMode="decimal" value={bill} onChange={(event) => setBill(event.target.value)} />
         </Field>
         <Field label="Tahsil">
-          <Input name="collected_amount" inputMode="decimal" defaultValue={String(collected)} />
-        </Field>
-        <Field label="Durum">
-          <Select name="status" defaultValue={status}>
-            {REVENUE_STATUSES.map((item) => (
-              <option key={item} value={item}>
-                {REVENUE_STATUS_LABEL[item]}
-              </option>
-            ))}
-          </Select>
+          <Input name="collected_amount" inputMode="decimal" value={paid} onChange={(event) => setPaid(event.target.value)} />
         </Field>
       </div>
       <Field label="Not">

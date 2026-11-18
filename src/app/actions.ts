@@ -488,10 +488,23 @@ export async function saveExpense(_prev: ActionState, form: FormData): Promise<A
     const companyId = readIdField(form, "company_id", false);
     if (fail(companyId)) return { error: companyId.error, done: false };
     if (companyId && !(await exists("companies", companyId))) return { error: "Firma bulunamadı.", done: false };
+    const idRaw = readIdField(form, "id", false);
+    if (fail(idRaw)) return { error: idRaw.error, done: false };
+    const vendor = readOptional(form, "vendor", 120);
+    const notes = readNotes(form);
+    if (idRaw) {
+      const updated = await sql(
+        `update expenses set period=$2, category=$3, vendor=$4, service=$5, company_id=$6, amount=$7, status=$8, notes=$9
+         where id=$1 returning id`,
+        [idRaw, period, category, vendor, service || null, companyId || null, amount, status, notes],
+      );
+      if (!updated.length) return { error: "Gider bulunamadı.", done: false };
+      return saved();
+    }
     await sql(
       `insert into expenses (id, period, category, vendor, service, company_id, amount, currency, status, notes, is_sample)
        values ($1,$2,$3,$4,$5,$6,$7,'TRY',$8,$9,false)`,
-      [newId(), period, category, readOptional(form, "vendor", 120), service || null, companyId || null, amount, status, readNotes(form)],
+      [newId(), period, category, vendor, service || null, companyId || null, amount, status, notes],
     );
     return saved();
   });
