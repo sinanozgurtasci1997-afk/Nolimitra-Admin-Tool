@@ -3,6 +3,8 @@
 import { revalidatePath } from "next/cache";
 import type { ActionState } from "@/lib/action-state";
 import { bindActor, resolveActor } from "@/lib/access";
+import { boardRole, isBoardRole, type BoardRole } from "@/lib/board-access";
+import { extractItems } from "@/lib/marks";
 import { actorName, withDesk, type Viewer } from "@/lib/gate";
 import { sql } from "@/lib/db";
 import { draftWithModel, fetchGa4Summary, fetchMetaCampaigns, fetchShopifyApps } from "@/lib/connectors";
@@ -49,6 +51,58 @@ async function run(fn: (viewer: Viewer) => Promise<ActionState>): Promise<Action
   const result = await withDesk(fn);
   if (!result.viewer) return { error: "Oturum gerekli.", done: false };
   return result.data;
+}
+
+async function allow(viewer: Viewer, projectId: string, need: BoardRole): Promise<ActionState | null> {
+  if (!projectId) return { error: "Bu pano sana açık değil.", done: false };
+  const actor = await resolveActor(viewer);
+  const role = await boardRole(actor.personId, actor.role, projectId);
+  if (!role) return { error: "Bu pano sana açık değil.", done: false };
+  if (need === "read") return null;
+  if (need === "edit" && (role === "edit" || role === "admin")) return null;
+  if (need === "admin" && role === "admin") return null;
+  return { error: "Bu işlem için yazma yetkin yok.", done: false };
+}
+
+async function projectOfTask(taskId: string): Promise<string> {
+  const rows = await sql<{ project_id: string }>(
+    "select l.project_id from tasks t join project_lists l on l.id = t.list_id where t.id = $1",
+    [taskId],
+  );
+  return rows[0]?.project_id ?? "";
+}
+
+async function projectOfList(listId: string): Promise<string> {
+  const rows = await sql<{ project_id: string }>("select project_id from project_lists where id = $1", [listId]);
+  return rows[0]?.project_id ?? "";
+}
+
+async function projectOfCheck(itemId: string): Promise<string> {
+  const rows = await sql<{ project_id: string }>(
+    `select l.project_id from checklist_items c
+     join tasks t on t.id = c.task_id
+     join project_lists l on l.id = t.list_id
+     where c.id = $1`,
+    [itemId],
+  );
+  return rows[0]?.project_id ?? "";
+}
+
+async function fulfillInvites(personId: string, email: string) {
+  if (!email) return;
+  const invites = await sql<{ id: string; project_id: string; role: string }>(
+    "select id, project_id, role from project_invites where lower(email) = lower($1) and status = 'pending'",
+    [email],
+  );
+  for (const invite of invites) {
+    if (!isBoardRole(invite.role)) continue;
+    await sql(
+      `insert into project_members (project_id, person_id, role) values ($1,$2,$3)
+       on conflict (project_id, person_id) do update set role = excluded.role`,
+      [invite.project_id, personId, invite.role],
+    );
+    await sql("update project_invites set status = 'joined' where id = $1", [invite.id]);
+  }
 }
 
 function saved(go?: string): ActionState {
@@ -604,6 +658,7 @@ export async function savePerson(_prev: ActionState, form: FormData): Promise<Ac
       [id, name, email, role, readOptional(form, "title", 120), form.get("active") === "1"],
     );
     if (!updated.length) return { error: "Kişi bulunamadı.", done: false };
+    if (email) await fulfillInvites(id, email);
     return saved();
   });
 }
@@ -621,6 +676,7 @@ export async function createPerson(_prev: ActionState, form: FormData): Promise<
       "insert into people (id, name, email, role, title, active, is_sample) values ($1,$2,$3,$4,$5,true,false)",
       [id, name, email, role, readOptional(form, "title", 120)],
     );
+    if (email) await fulfillInvites(id, email);
     return saved(`/ekip/${id}`);
   });
 }
@@ -821,6 +877,8 @@ export async function addComment(_prev: ActionState, form: FormData): Promise<Ac
     const actor = await resolveActor(viewer);
     const taskId = readIdField(form, "task_id", true);
     if (fail(taskId)) return { error: taskId.error, done: false };
+    const denied = await allow(viewer, await projectOfTask(taskId), "edit");
+    if (denied) return denied;
     const body = readNotes(form, "body");
     if (body.length < 1) return { error: "Yorum boş.", done: false };
     const mentioned = readIdField(form, "mentioned_id", false);
@@ -835,9 +893,11 @@ export async function addComment(_prev: ActionState, form: FormData): Promise<Ac
 }
 
 export async function addCheck(_prev: ActionState, form: FormData): Promise<ActionState> {
-  return run(async () => {
+  return run(async (viewer) => {
     const taskId = readIdField(form, "task_id", true);
     if (fail(taskId)) return { error: taskId.error, done: false };
+    const denied = await allow(viewer, await projectOfTask(taskId), "edit");
+    if (denied) return denied;
     const body = readRequired(form, "body", 180, "Madde");
     if (fail(body)) return { error: body.error, done: false };
     const id = chosenId(form);
@@ -850,39 +910,42 @@ export async function addCheck(_prev: ActionState, form: FormData): Promise<Acti
 }
 
 export async function toggleCheck(form: FormData): Promise<ActionState> {
-  return run(async () => {
+  return run(async (viewer) => {
     const id = readIdField(form, "id", true);
     if (fail(id)) return { error: id.error, done: false };
+    const denied = await allow(viewer, await projectOfCheck(id), "edit");
+    if (denied) return denied;
     await sql("update checklist_items set done = not done where id = $1", [id]);
     return finish(form);
   });
 }
 
 export async function addMember(_prev: ActionState, form: FormData): Promise<ActionState> {
-  return run(async () => {
+  return run(async (viewer) => {
     const taskId = readIdField(form, "task_id", true);
     const personId = readIdField(form, "person_id", true);
     if (fail(taskId)) return { error: taskId.error, done: false };
     if (fail(personId)) return { error: personId.error, done: false };
+    const projectId = await projectOfTask(taskId);
+    const denied = await allow(viewer, projectId, "edit");
+    if (denied) return denied;
+    const member = await sql(
+      "select 1 as ok from project_members where project_id = $1 and person_id = $2",
+      [projectId, personId],
+    );
+    if (!member.length) return { error: "Atama yalnızca pano üyelerine yapılır.", done: false };
     await sql("insert into task_members (task_id, person_id) values ($1,$2) on conflict do nothing", [taskId, personId]);
     await sql("update tasks set assignee_id = coalesce(assignee_id, $2) where id = $1", [taskId, personId]);
-    await sql(
-      `insert into project_members (project_id, person_id)
-       select pl.project_id, $2
-       from tasks t
-       join project_lists pl on pl.id = t.list_id
-       where t.id = $1
-       on conflict do nothing`,
-      [taskId, personId],
-    );
     return finish(form);
   });
 }
 
 export async function saveWorkRecord(_prev: ActionState, form: FormData): Promise<ActionState> {
-  return run(async () => {
+  return run(async (viewer) => {
     const taskId = readIdField(form, "task_id", true);
     if (fail(taskId)) return { error: taskId.error, done: false };
+    const denied = await allow(viewer, await projectOfTask(taskId), "edit");
+    if (denied) return denied;
     const tasks = await sql<{ company_id: string | null; service: string | null; campaign_id: string | null }>(
       "select company_id, service, campaign_id from tasks where id = $1",
       [taskId],
@@ -971,7 +1034,9 @@ async function insertDefaultLists(projectId: string) {
 }
 
 export async function createProject(_prev: ActionState, form: FormData): Promise<ActionState> {
-  return run(async () => {
+  return run(async (viewer) => {
+    const actor = await resolveActor(viewer);
+    if (!actor.personId) return { error: "Pano açmak için ekip kaydın olmalı.", done: false };
     const name = readRequired(form, "name", 120, "Proje adı");
     if (fail(name)) return { error: name.error, done: false };
     let companyId = readIdField(form, "company_id", false);
@@ -993,6 +1058,7 @@ export async function createProject(_prev: ActionState, form: FormData): Promise
       brandId || null,
     ]);
     await insertDefaultLists(id);
+    await sql("insert into project_members (project_id, person_id, role) values ($1,$2,'admin')", [id, actor.personId]);
     return saved(`/projeler/${id}`);
   });
 }
@@ -1012,6 +1078,8 @@ export async function quickAddCard(form: FormData): Promise<ActionState> {
       [listId],
     );
     if (!lists[0]) return { error: "Liste bulunamadı.", done: false };
+    const denied = await allow(viewer, lists[0].project_id, "edit");
+    if (denied) return denied;
     const list = lists[0];
     const id = chosenId(form);
     await sql(
@@ -1026,10 +1094,6 @@ export async function quickAddCard(form: FormData): Promise<ActionState> {
     );
     if (actor.personId) {
       await sql("insert into task_members (task_id, person_id) values ($1,$2) on conflict do nothing", [id, actor.personId]);
-      await sql(
-        "insert into project_members (project_id, person_id) values ($1,$2) on conflict do nothing",
-        [list.project_id, actor.personId],
-      );
     }
     return finish(form, { id });
   });
@@ -1043,6 +1107,8 @@ export async function copyCard(form: FormData): Promise<ActionState> {
     const rows = await sql<Record<string, unknown>>("select * from tasks where id = $1", [sourceId]);
     const source = rows[0];
     if (!source) return { error: "Kart bulunamadı.", done: false };
+    const denied = await allow(viewer, await projectOfTask(sourceId), "edit");
+    if (denied) return denied;
     const id = chosenId(form);
     const title = `${String(source.title ?? "")} kopya`.slice(0, 180);
     await sql(
@@ -1090,6 +1156,8 @@ export async function copyCard(form: FormData): Promise<ActionState> {
 export async function moveCard(id: string, listId: string): Promise<ActionState> {
   return run(async (viewer) => {
     if (!isId(id) || !isId(listId)) return { error: "Kart taşınamadı.", done: false };
+    const denied = await allow(viewer, await projectOfList(listId), "edit");
+    if (denied) return denied;
     const current = await sql<{ list_id: string | null }>("select list_id from tasks where id = $1", [id]);
     if (!current[0]) return { error: "Kart bulunamadı.", done: false };
     if (current[0].list_id === listId) return { error: "", done: true };
@@ -1126,6 +1194,8 @@ export async function orderList(form: FormData): Promise<ActionState> {
     if (!ids.length) return { error: "Sıra boş.", done: false };
     const lists = await sql<{ name: string }>("select name from project_lists where id = $1", [listId]);
     if (!lists[0]) return { error: "Liste bulunamadı.", done: false };
+    const denied = await allow(viewer, await projectOfList(listId), "edit");
+    if (denied) return denied;
     for (let index = 0; index < ids.length; index += 1) {
       await sql(
         `update tasks set list_id = $1, sort_order = $2,
@@ -1149,9 +1219,11 @@ export async function orderList(form: FormData): Promise<ActionState> {
 }
 
 export async function orderLists(form: FormData): Promise<ActionState> {
-  return run(async () => {
+  return run(async (viewer) => {
     const projectId = readIdField(form, "project_id", true);
     if (fail(projectId)) return { error: projectId.error, done: false };
+    const denied = await allow(viewer, projectId, "edit");
+    if (denied) return denied;
     const ids = String(form.get("ids") ?? "")
       .split(",")
       .map((item) => item.trim())
@@ -1168,6 +1240,8 @@ export async function archiveListCards(form: FormData): Promise<ActionState> {
   return run(async (viewer) => {
     const listId = readIdField(form, "list_id", true);
     if (fail(listId)) return { error: listId.error, done: false };
+    const denied = await allow(viewer, await projectOfList(listId), "edit");
+    if (denied) return denied;
     const rows = await sql<{ id: string }>(
       "update tasks set archived = true, column_key = 'done', updated_at = now() where list_id = $1 and archived = false returning id",
       [listId],
@@ -1188,6 +1262,8 @@ export async function setCardDone(form: FormData): Promise<ActionState> {
   return run(async (viewer) => {
     const id = readIdField(form, "id", true);
     if (fail(id)) return { error: id.error, done: false };
+    const denied = await allow(viewer, await projectOfTask(id), "edit");
+    if (denied) return denied;
     const done = form.get("done") === "1";
     const updated = await sql(
       "update tasks set column_key = $2, updated_at = now() where id = $1 and archived = false returning id",
@@ -1205,13 +1281,15 @@ export async function setCardDone(form: FormData): Promise<ActionState> {
 }
 
 export async function orderChecks(form: FormData): Promise<ActionState> {
-  return run(async () => {
+  return run(async (viewer) => {
     const ids = String(form.get("ids") ?? "")
       .split(",")
       .map((item) => item.trim())
       .filter((item) => isId(item))
       .slice(0, 80);
     if (!ids.length) return { error: "Sıra boş.", done: false };
+    const denied = await allow(viewer, await projectOfCheck(ids[0]), "edit");
+    if (denied) return denied;
     for (let index = 0; index < ids.length; index += 1) {
       await sql("update checklist_items set sort_order = $2 where id = $1", [ids[index], index + 1]);
     }
@@ -1220,18 +1298,22 @@ export async function orderChecks(form: FormData): Promise<ActionState> {
 }
 
 export async function deleteCheck(form: FormData): Promise<ActionState> {
-  return run(async () => {
+  return run(async (viewer) => {
     const id = readIdField(form, "id", true);
     if (fail(id)) return { error: id.error, done: false };
+    const denied = await allow(viewer, await projectOfCheck(id), "edit");
+    if (denied) return denied;
     await sql("delete from checklist_items where id = $1", [id]);
     return finish(form);
   });
 }
 
 export async function renameList(form: FormData): Promise<ActionState> {
-  return run(async () => {
+  return run(async (viewer) => {
     const id = readIdField(form, "id", true);
     if (fail(id)) return { error: id.error, done: false };
+    const denied = await allow(viewer, await projectOfList(id), "edit");
+    if (denied) return denied;
     const name = readRequired(form, "name", 80, "Liste");
     if (fail(name)) return { error: name.error, done: false };
     const updated = await sql("update project_lists set name = $2 where id = $1 returning id", [id, name]);
@@ -1241,9 +1323,11 @@ export async function renameList(form: FormData): Promise<ActionState> {
 }
 
 export async function addList(_prev: ActionState, form: FormData): Promise<ActionState> {
-  return run(async () => {
+  return run(async (viewer) => {
     const projectId = readIdField(form, "project_id", true);
     if (fail(projectId)) return { error: projectId.error, done: false };
+    const denied = await allow(viewer, projectId, "edit");
+    if (denied) return denied;
     const name = readRequired(form, "name", 80, "Liste");
     if (fail(name)) return { error: name.error, done: false };
     const projects = await sql("select id from projects where id = $1", [projectId]);
@@ -1262,6 +1346,8 @@ export async function addList(_prev: ActionState, form: FormData): Promise<Actio
 async function setArchived(form: FormData, archived: boolean, viewer: Viewer): Promise<ActionState> {
   const id = readIdField(form, "id", true);
   if (fail(id)) return { error: id.error, done: false };
+  const denied = await allow(viewer, await projectOfTask(id), "edit");
+  if (denied) return denied;
   const column = archived ? "done" : "todo";
   const updated = await sql(
     "update tasks set archived = $2, column_key = $3, updated_at = now() where id = $1 returning id",
@@ -1289,6 +1375,8 @@ export async function setDue(_prev: ActionState, form: FormData): Promise<Action
   return run(async (viewer) => {
     const id = readIdField(form, "task_id", true);
     if (fail(id)) return { error: id.error, done: false };
+    const denied = await allow(viewer, await projectOfTask(id), "edit");
+    if (denied) return denied;
     const due = readDay(form, "due_date", "Termin", false);
     if (fail(due)) return { error: due.error, done: false };
     const updated = await sql("update tasks set due_date = $2, updated_at = now() where id = $1 returning id", [id, due || null]);
@@ -1304,9 +1392,11 @@ export async function setDue(_prev: ActionState, form: FormData): Promise<Action
 }
 
 export async function createLabel(_prev: ActionState, form: FormData): Promise<ActionState> {
-  return run(async () => {
+  return run(async (viewer) => {
     const projectId = readIdField(form, "project_id", true);
     if (fail(projectId)) return { error: projectId.error, done: false };
+    const denied = await allow(viewer, projectId, "edit");
+    if (denied) return denied;
     const name = readRequired(form, "name", 40, "Etiket");
     if (fail(name)) return { error: name.error, done: false };
     const color = readChoice(form, "color", LABEL_COLORS, "Renk");
@@ -1337,8 +1427,11 @@ export async function createLabel(_prev: ActionState, form: FormData): Promise<A
 }
 
 export async function toggleLabel(form: FormData): Promise<ActionState> {
-  return run(async () => {
+  return run(async (viewer) => {
     const taskId = readIdField(form, "task_id", true);
+    if (fail(taskId)) return { error: taskId.error, done: false };
+    const denied = await allow(viewer, await projectOfTask(taskId), "edit");
+    if (denied) return denied;
     const labelId = readIdField(form, "label_id", true);
     if (fail(taskId)) return { error: taskId.error, done: false };
     if (fail(labelId)) return { error: labelId.error, done: false };
@@ -1361,27 +1454,42 @@ export async function toggleLabel(form: FormData): Promise<ActionState> {
 }
 
 export async function saveCardText(form: FormData): Promise<ActionState> {
-  return run(async () => {
+  return run(async (viewer) => {
     const id = readIdField(form, "task_id", true);
     if (fail(id)) return { error: id.error, done: false };
+    const projectId = await projectOfTask(id);
+    const denied = await allow(viewer, projectId, "edit");
+    if (denied) return denied;
     const title = readRequired(form, "title", 180, "Kart");
     if (fail(title)) return { error: title.error, done: false };
-    const description = readNotes(form, "description");
+    const parsed = extractItems(readNotes(form, "description"));
     const updated = await sql(
       "update tasks set title = $2, description = $3, updated_at = now() where id = $1 returning id",
-      [id, title, description],
+      [id, title, parsed.text],
     );
     if (!updated.length) return { error: "Kart bulunamadı.", done: false };
+    const existing = await sql<{ body: string }>("select body from checklist_items where task_id = $1", [id]);
+    const have = new Set(existing.map((row) => row.body));
+    for (const item of parsed.items) {
+      if (have.has(item)) continue;
+      await sql(
+        "insert into checklist_items (id, task_id, body, sort_order) values ($1,$2,$3,(select coalesce(max(sort_order),0)+1 from checklist_items where task_id = $2))",
+        [newId(), id, item],
+      );
+      have.add(item);
+    }
     return finish(form);
   });
 }
 
 export async function removeMember(form: FormData): Promise<ActionState> {
-  return run(async () => {
+  return run(async (viewer) => {
     const taskId = readIdField(form, "task_id", true);
     const personId = readIdField(form, "person_id", true);
     if (fail(taskId)) return { error: taskId.error, done: false };
     if (fail(personId)) return { error: personId.error, done: false };
+    const denied = await allow(viewer, await projectOfTask(taskId), "edit");
+    if (denied) return denied;
     await sql("delete from task_members where task_id = $1 and person_id = $2", [taskId, personId]);
     await sql(
       `update tasks set assignee_id = (
@@ -1395,16 +1503,18 @@ export async function removeMember(form: FormData): Promise<ActionState> {
 }
 
 export async function addProjectMember(form: FormData): Promise<ActionState> {
-  return run(async () => {
+  return run(async (viewer) => {
     const projectId = readIdField(form, "project_id", true);
     const personId = readIdField(form, "person_id", true);
     if (fail(projectId)) return { error: projectId.error, done: false };
     if (fail(personId)) return { error: personId.error, done: false };
+    const denied = await allow(viewer, projectId, "admin");
+    if (denied) return denied;
     const projects = await sql("select id from projects where id = $1", [projectId]);
     if (!projects.length) return { error: "Proje bulunamadı.", done: false };
     if (!(await exists("people", personId))) return { error: "Kişi bulunamadı.", done: false };
     await sql(
-      "insert into project_members (project_id, person_id) values ($1,$2) on conflict do nothing",
+      "insert into project_members (project_id, person_id, role) values ($1,$2,'edit') on conflict (project_id, person_id) do nothing",
       [projectId, personId],
     );
     return finish(form);
@@ -1412,12 +1522,18 @@ export async function addProjectMember(form: FormData): Promise<ActionState> {
 }
 
 export async function setCheckAssignee(form: FormData): Promise<ActionState> {
-  return run(async () => {
+  return run(async (viewer) => {
     const id = readIdField(form, "id", true);
     if (fail(id)) return { error: id.error, done: false };
+    const projectId = await projectOfCheck(id);
+    const denied = await allow(viewer, projectId, "edit");
+    if (denied) return denied;
     const personId = readIdField(form, "person_id", false);
     if (fail(personId)) return { error: personId.error, done: false };
-    if (personId && !(await exists("people", personId))) return { error: "Kişi bulunamadı.", done: false };
+    if (personId) {
+      const member = await sql("select 1 as ok from project_members where project_id = $1 and person_id = $2", [projectId, personId]);
+      if (!member.length) return { error: "Atama yalnızca pano üyelerine yapılır.", done: false };
+    }
     const updated = await sql("update checklist_items set assignee_id = $2 where id = $1 returning id", [id, personId || null]);
     if (!updated.length) return { error: "Madde bulunamadı.", done: false };
     return finish(form);
@@ -1431,13 +1547,116 @@ export async function addCheckNote(form: FormData): Promise<ActionState> {
     if (fail(itemId)) return { error: itemId.error, done: false };
     const body = readRequired(form, "body", 400, "Cevap");
     if (fail(body)) return { error: body.error, done: false };
-    const items = await sql("select id from checklist_items where id = $1", [itemId]);
+    const denied = await allow(viewer, await projectOfCheck(itemId), "read");
+    if (denied) return denied;
+    const items = await sql<{ assignee_id: string | null }>("select assignee_id from checklist_items where id = $1", [itemId]);
     if (!items.length) return { error: "Madde bulunamadı.", done: false };
+    if (!actor.personId || items[0].assignee_id !== actor.personId) return { error: "Bu maddeye yalnız sorumlusu cevap yazar.", done: false };
     const id = chosenId(form);
     await sql(
       "insert into checklist_notes (id, item_id, author_id, body) values ($1,$2,$3,$4) on conflict (id) do nothing",
       [id, itemId, actor.personId, body],
     );
     return finish(form, { id });
+  });
+}
+
+const BOARD_ROLES = ["admin", "edit", "read"] as const;
+
+export async function setMemberRole(form: FormData): Promise<ActionState> {
+  return run(async (viewer) => {
+    const projectId = readIdField(form, "project_id", true);
+    const personId = readIdField(form, "person_id", true);
+    if (fail(projectId) || fail(personId)) return { error: "Kayıt bulunamadı.", done: false };
+    const denied = await allow(viewer, projectId, "admin");
+    if (denied) return denied;
+    const role = readChoice(form, "role", BOARD_ROLES, "Rol");
+    if (fail(role) || !role) return { error: "Rol geçersiz.", done: false };
+    const actor = await resolveActor(viewer);
+    if (actor.personId === personId && role !== "admin") {
+      const admins = await sql("select person_id from project_members where project_id = $1 and role = 'admin'", [projectId]);
+      if (admins.length < 2) return { error: "Son yönetici rolünü bırakamaz.", done: false };
+    }
+    const updated = await sql(
+      "update project_members set role = $3 where project_id = $1 and person_id = $2 returning person_id",
+      [projectId, personId, role],
+    );
+    if (!updated.length) return { error: "Üye bulunamadı.", done: false };
+    return saved();
+  });
+}
+
+export async function removeProjectMember(form: FormData): Promise<ActionState> {
+  return run(async (viewer) => {
+    const projectId = readIdField(form, "project_id", true);
+    const personId = readIdField(form, "person_id", true);
+    if (fail(projectId) || fail(personId)) return { error: "Kayıt bulunamadı.", done: false };
+    const denied = await allow(viewer, projectId, "admin");
+    if (denied) return denied;
+    const actor = await resolveActor(viewer);
+    if (actor.personId === personId) return { error: "Kendini panodan çıkaramazsın.", done: false };
+    await sql("delete from project_members where project_id = $1 and person_id = $2", [projectId, personId]);
+    return saved();
+  });
+}
+
+export async function saveInvite(form: FormData): Promise<ActionState> {
+  return run(async (viewer) => {
+    const projectId = readIdField(form, "project_id", true);
+    if (fail(projectId)) return { error: projectId.error, done: false };
+    const denied = await allow(viewer, projectId, "admin");
+    if (denied) return denied;
+    const email = emailOf(form);
+    if (fail(email) || !email) return { error: "E-posta gerekli.", done: false };
+    const role = readChoice(form, "role", BOARD_ROLES, "Rol");
+    if (fail(role) || !role) return { error: "Rol geçersiz.", done: false };
+    const people = await sql<{ id: string }>("select id from people where lower(email) = lower($1) and active = true limit 1", [email]);
+    if (people[0]) {
+      await sql(
+        `insert into project_members (project_id, person_id, role) values ($1,$2,$3)
+         on conflict (project_id, person_id) do update set role = excluded.role`,
+        [projectId, people[0].id, role],
+      );
+      await sql(
+        `insert into project_invites (id, project_id, email, role, status) values ($1,$2,$3,$4,'joined')
+         on conflict (project_id, email) do update set role = excluded.role, status = 'joined'`,
+        [newId(), projectId, email, role],
+      );
+      return saved();
+    }
+    await sql(
+      `insert into project_invites (id, project_id, email, role, status) values ($1,$2,$3,$4,'pending')
+       on conflict (project_id, email) do update set role = excluded.role, status = 'pending'`,
+      [newId(), projectId, email, role],
+    );
+    return saved();
+  });
+}
+
+export async function linkProject(form: FormData): Promise<ActionState> {
+  return run(async (viewer) => {
+    const projectId = readIdField(form, "project_id", true);
+    const otherId = readIdField(form, "other_id", true);
+    if (fail(projectId) || fail(otherId) || projectId === otherId) return { error: "Pano seçilmedi.", done: false };
+    const denied = await allow(viewer, projectId, "edit");
+    if (denied) return denied;
+    const otherDenied = await allow(viewer, otherId, "read");
+    if (otherDenied) return { error: "Karşı panoyu göremiyorsun.", done: false };
+    const [left, right] = projectId < otherId ? [projectId, otherId] : [otherId, projectId];
+    await sql("insert into project_links (left_id, right_id) values ($1,$2) on conflict do nothing", [left, right]);
+    return saved();
+  });
+}
+
+export async function unlinkProject(form: FormData): Promise<ActionState> {
+  return run(async (viewer) => {
+    const projectId = readIdField(form, "project_id", true);
+    const otherId = readIdField(form, "other_id", true);
+    if (fail(projectId) || fail(otherId)) return { error: "Pano seçilmedi.", done: false };
+    const denied = await allow(viewer, projectId, "edit");
+    if (denied) return denied;
+    const [left, right] = projectId < otherId ? [projectId, otherId] : [otherId, projectId];
+    await sql("delete from project_links where left_id = $1 and right_id = $2", [left, right]);
+    return saved();
   });
 }

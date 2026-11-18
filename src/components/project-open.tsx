@@ -38,9 +38,9 @@ export function ProjectOpen({
 
   return (
     <form action={action} className="grid gap-2 rounded-2xl border bg-card p-3 md:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1fr)_auto] md:items-center">
-      <Input name="name" placeholder="Proje adı, örneğin Marka Çalışması" aria-label="Proje adı" required autoFocus />
+      <Input name="name" placeholder="Pano adı" aria-label="Pano adı" required autoFocus />
       <Select name="company_id" value={company} onChange={(event) => setCompany(event.target.value)} aria-label="Firma">
-        <option value="">Firma yok</option>
+        <option value="">Ajans içi</option>
         {companies.map((item) => (
           <option key={item.id} value={item.id}>
             {item.name}

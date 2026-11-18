@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { connection } from "next/server";
+import { BoardAccess } from "@/components/board-access";
 import { PageTitle } from "@/components/page-title";
 import { ProjectBoard } from "@/components/project-board";
 import { Gate, PageFallback } from "@/components/bits";
@@ -10,7 +11,7 @@ import { withDesk } from "@/lib/gate";
 import { first } from "@/lib/format";
 import { istanbulToday } from "@/lib/dates";
 import { isId } from "@/lib/validators";
-import { getProject, listCampaigns, listCheckNotes, listChecks, listComments, listPeople, listProjectActivity } from "@/lib/queries";
+import { getProject, listCampaigns, listCheckNotes, listChecks, listComments, listProjectActivity, listProjects } from "@/lib/queries";
 
 export const instant = false;
 export const metadata = { title: "Proje" };
@@ -33,22 +34,24 @@ async function BoardPage({ params, searchParams }: { params: Promise<{ id: strin
   const kart = first(query.kart);
   const today = istanbulToday();
   const result = await withDesk(async (viewer) => {
-    const project = await getProject(id, today);
-    if (!project) return null;
     const actor = await resolveActor(viewer);
-    const [people, checks, notes, comments, campaigns, activity] = await Promise.all([
-      listPeople(today),
+    const access = { personId: actor.personId, role: actor.role };
+    const project = await getProject(id, today, access);
+    if (!project) return null;
+    const [checks, notes, comments, campaigns, activity, visible] = await Promise.all([
       listChecks(project.id),
       listCheckNotes(project.id),
       listComments(project.id),
       listCampaigns(project.companyId ? { companyId: project.companyId } : {}),
       listProjectActivity(project.id),
+      listProjects("", access),
     ]);
-    return { project, people, checks, notes, comments, campaigns, activity, self: { id: actor.personId ?? "", name: actor.name } };
+    return { project, checks, notes, comments, campaigns, activity, visible, self: { id: actor.personId ?? "", name: actor.name } };
   });
   if (!result.viewer) return <Gate />;
   if (!result.data) notFound();
-  const { project, people, checks, notes, comments, campaigns, activity, self } = result.data;
+  const { project, checks, notes, comments, campaigns, activity, visible, self } = result.data;
+  const members = project.members.map((person) => ({ id: person.id, name: person.name }));
   return (
     <div className="grid gap-4">
       <div>
@@ -58,15 +61,23 @@ async function BoardPage({ params, searchParams }: { params: Promise<{ id: strin
         </Link>
         <h1 className="mt-1 font-heading text-4xl tracking-tight">{project.name}</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          {[project.companyName, project.brandName].filter(Boolean).join(" · ") || "Firmaya bağlı değil"}
+          {[project.companyName, project.brandName].filter(Boolean).join(" · ") || "Ajans içi"}
         </p>
       </div>
+      <BoardAccess
+        projectId={project.id}
+        role={project.role}
+        members={project.members}
+        invites={project.invites}
+        links={project.links}
+        choices={visible.map((item) => ({ id: item.id, name: item.name }))}
+      />
       <ProjectBoard
         projectId={project.id}
         lists={project.lists.map((list) => ({ id: list.id, name: list.name }))}
         labels={project.labels}
-        projectMembers={project.members}
-        people={people.map((person) => ({ id: person.id, name: person.name }))}
+        projectMembers={members}
+        people={members}
         cards={project.cards}
         checks={checks}
         notes={notes}
@@ -93,6 +104,7 @@ async function BoardPage({ params, searchParams }: { params: Promise<{ id: strin
         today={today}
         initialCardId={kart}
         self={self}
+        canWrite={project.role === "admin" || project.role === "edit"}
         company={{ id: project.companyId, name: project.companyName, brand: project.brandName }}
       />
     </div>

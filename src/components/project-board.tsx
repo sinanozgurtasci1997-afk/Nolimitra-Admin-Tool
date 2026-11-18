@@ -33,6 +33,7 @@ import { Panel } from "@/components/panel";
 import { Input } from "@/components/ui/input";
 import { idleState } from "@/lib/action-state";
 import { dueLabel } from "@/lib/dates";
+import { extractItems, MARK_COLORS, parseMarks, wrapSelection, type MarkColor } from "@/lib/marks";
 import { LABEL_COLOR_CLASS, LABEL_COLORS, PLATFORMS, PLATFORM_LABEL, SERVICES, SERVICE_LABEL, type LabelColor } from "@/lib/labels";
 import { cn } from "@/lib/utils";
 
@@ -106,6 +107,7 @@ export function ProjectBoard({
   initialCardId,
   self,
   company,
+  canWrite = true,
 }: {
   projectId: string;
   lists: List[];
@@ -122,6 +124,7 @@ export function ProjectBoard({
   initialCardId: string;
   self: Person;
   company: { id: string; name: string; brand: string };
+  canWrite?: boolean;
 }) {
   const [board, setBoard] = useState<Snapshot>({
     lists,
@@ -161,7 +164,7 @@ export function ProjectBoard({
         setOpenId(null);
         return;
       }
-      if (typing(event.target) || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (!canWrite || typing(event.target) || event.metaKey || event.ctrlKey || event.altKey) return;
       const id = hoverId || openId;
       const current = board.cards.find((item) => item.id === id);
       if (!current || current.archived) return;
@@ -179,7 +182,7 @@ export function ProjectBoard({
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [board.cards, hoverId, openId]);
+  }, [board.cards, canWrite, hoverId, openId]);
   const card = board.cards.find((item) => item.id === openId) ?? null;
   const openCards = board.cards.filter((item) => !item.archived);
   const needle = query.trim().toLocaleLowerCase("tr");
@@ -416,6 +419,7 @@ export function ProjectBoard({
 
   return (
     <div className="grid gap-3">
+      {canWrite ? null : <p className="text-sm text-muted-foreground">Okuma</p>}
       <div className="flex gap-2 overflow-x-auto pb-1">
         <input
           value={query}
@@ -485,18 +489,20 @@ export function ProjectBoard({
               }}
               onDrop={(event) => {
                 event.preventDefault();
+                if (!canWrite) return;
                 const id = event.dataTransfer.getData("text/plain");
                 setDropAt(null);
                 if (id) place(id, list.id, "");
               }}
             >
               <header className="flex items-center gap-2 px-3 pt-3">
-                <ListName id={list.id} name={list.name} onRename={rename} />
+                <ListName id={list.id} name={list.name} locked={!canWrite} onRename={rename} />
                 <span className="text-xs tabular-nums text-muted-foreground">{column.length}</span>
                 <button
                   type="button"
                   aria-label="Liste işlemleri"
-                  className="rounded-md px-1 text-sm text-muted-foreground"
+                  disabled={!canWrite}
+                  className="rounded-md px-1 text-sm text-muted-foreground disabled:opacity-40"
                   onClick={(event) => {
                     const rect = event.currentTarget.getBoundingClientRect();
                     setListMenu({ id: list.id, x: rect.left, y: rect.bottom + 4 });
@@ -515,7 +521,8 @@ export function ProjectBoard({
                     work={board.works.find((work) => work.id === item.campaignId)}
                     notes={board.notes}
                     today={today}
-                    editing={editingId === item.id}
+                    locked={!canWrite}
+                    editing={canWrite && editingId === item.id}
                     onOpen={() => {
                       setMenu(null);
                       setOpenId(item.id);
@@ -543,6 +550,7 @@ export function ProjectBoard({
                     onDropCard={(event) => {
                       event.preventDefault();
                       event.stopPropagation();
+                      if (!canWrite) return;
                       const id = event.dataTransfer.getData("text/plain");
                       setDropAt(null);
                       if (id) place(id, list.id, item.id);
@@ -550,11 +558,11 @@ export function ProjectBoard({
                   />
                 ))}
               </div>
-              <Composer openToken={compose.listId === list.id ? compose.n : 0} onAdd={(title) => addCard(list.id, title)} />
+              <Composer locked={!canWrite} openToken={compose.listId === list.id ? compose.n : 0} onAdd={(title) => addCard(list.id, title)} />
             </section>
           );
         })}
-        <ListComposer onAdd={createList} />
+        <ListComposer locked={!canWrite} onAdd={createList} />
       </div>
       {listMenu ? (
         <ListMenu
@@ -573,6 +581,7 @@ export function ProjectBoard({
         <CardMenu
           x={menu.x}
           y={menu.y}
+          locked={!canWrite}
           card={board.cards.find((item) => item.id === menu.cardId)}
           lists={board.lists}
           onClose={() => setMenu(null)}
@@ -624,7 +633,8 @@ export function ProjectBoard({
                 </button>
                 <button
                   type="button"
-                  className="text-muted-foreground underline"
+                  disabled={!canWrite}
+                  className="text-muted-foreground underline disabled:opacity-40"
                   onClick={() => {
                     const previous = board;
                     patchCard(item.id, (card) => ({ ...card, archived: false, overdue: Boolean(card.due) && card.due < today }));
@@ -655,12 +665,33 @@ export function ProjectBoard({
             self={self}
             dateAsk={dateAsk}
             today={today}
+            canWrite={canWrite}
             onText={(title, description) => {
               const previous = board;
-              patchCard(card.id, (item) => ({ ...item, title, description }));
-              void saveCardText(quiet({ task_id: card.id, title, description })).then((result) => {
-                if (result.error) fail(result.error, previous);
-              });
+              const parsed = extractItems(description);
+              const have = new Set(board.checks.filter((item) => item.taskId === card.id).map((item) => item.body));
+              const added = parsed.items
+                .filter((body) => !have.has(body))
+                .map((body) => ({ id: crypto.randomUUID(), taskId: card.id, body, done: false, assigneeId: "", assigneeName: "" }));
+              setBoard((snapshot) => ({
+                ...snapshot,
+                cards: snapshot.cards.map((item) => (item.id === card.id ? { ...item, title, description: parsed.text } : item)),
+                checks: [...snapshot.checks, ...added],
+              }));
+              void (async () => {
+                const saved = await saveCardText(quiet({ task_id: card.id, title, description: parsed.text }));
+                if (saved.error) {
+                  fail(saved.error, previous);
+                  return;
+                }
+                for (const item of added) {
+                  const created = await addCheck(idleState, quiet({ id: item.id, task_id: card.id, body: item.body }));
+                  if (created.error) {
+                    fail(created.error, previous);
+                    return;
+                  }
+                }
+              })();
             }}
             onDue={(due) => {
               const previous = board;
@@ -894,6 +925,7 @@ function CardFace({
   work,
   notes,
   today,
+  locked = false,
   editing,
   dropping,
   onOpen,
@@ -911,6 +943,7 @@ function CardFace({
   work?: Work;
   notes: CheckNote[];
   today: string;
+  locked?: boolean;
   editing: boolean;
   dropping: boolean;
   onOpen: () => void;
@@ -929,7 +962,7 @@ function CardFace({
   const [draft, setDraft] = useState(card.title);
   return (
     <article
-      draggable={!editing}
+      draggable={!editing && !locked}
       onDragStart={(event) => event.dataTransfer.setData("text/plain", card.id)}
       onContextMenu={(event) => {
         event.preventDefault();
@@ -1002,6 +1035,7 @@ function CardFace({
             <button
               type="button"
               aria-label={card.done ? "Yeniden aç" : "Tamamla"}
+              disabled={locked}
               onMouseDown={(event) => event.stopPropagation()}
               onClick={(event) => {
                 event.stopPropagation();
@@ -1014,7 +1048,7 @@ function CardFace({
             </button>
           </div>
         )}
-        {card.description ? <p className="line-clamp-2 text-xs leading-4 text-muted-foreground">{card.description}</p> : null}
+        {card.description ? <MarkText text={card.description} className="line-clamp-2 text-xs leading-4 text-muted-foreground" /> : null}
         {mine.some((item) => !item.done) ? (
           <ul className="grid gap-1">
             {mine
@@ -1092,6 +1126,7 @@ function CardBody({
   self,
   dateAsk,
   today,
+  canWrite,
   onText,
   onDue,
   onToggleLabel,
@@ -1119,6 +1154,7 @@ function CardBody({
   self: Person;
   dateAsk: number;
   today: string;
+  canWrite: boolean;
   onText: (title: string, description: string) => void;
   onDue: (due: string) => void;
   onToggleLabel: (label: Label) => void;
@@ -1152,11 +1188,31 @@ function CardBody({
   const memberIds = new Set(card.members.map((person) => person.id));
   const done = checks.filter((item) => item.done).length;
   const checkRef = useRef<HTMLInputElement>(null);
+  const descRef = useRef<HTMLTextAreaElement>(null);
+  const markRange = useRef({ start: 0, end: 0 });
 
   function saveText() {
+    if (!canWrite) return;
     const next = title.trim();
     if (!next || (next === card.title && description === card.description)) return;
+    const parsed = extractItems(description);
+    if (parsed.text !== description) setDescription(parsed.text);
     onText(next, description);
+  }
+
+  function markDescription(kind: "bold" | "color" | "item", color: MarkColor = "copper") {
+    if (!canWrite) return;
+    const { start, end } = markRange.current;
+    const next = wrapSelection(description, start, end, kind, color);
+    setDescription(next);
+    const el = descRef.current;
+    if (el) {
+      const caret = start + (next.length - description.length);
+      requestAnimationFrame(() => {
+        el.focus();
+        el.setSelectionRange(caret, caret);
+      });
+    }
   }
 
   return (
@@ -1174,16 +1230,17 @@ function CardBody({
         {card.brandName ? ` · ${card.brandName}` : ""}
       </p>
       <div className="grid grid-cols-2 gap-1 sm:grid-cols-3">
-        <RailButton active={pane === "members"} onClick={() => setPane((current) => (current === "members" ? "" : "members"))}>
+        <RailButton disabled={!canWrite} active={pane === "members"} onClick={() => setPane((current) => (current === "members" ? "" : "members"))}>
           Üyeler
         </RailButton>
-        <RailButton active={pane === "labels"} onClick={() => setPane((current) => (current === "labels" ? "" : "labels"))}>
+        <RailButton disabled={!canWrite} active={pane === "labels"} onClick={() => setPane((current) => (current === "labels" ? "" : "labels"))}>
           Etiketler
         </RailButton>
-        <RailButton active={pane === "date"} onClick={() => setPane((current) => (current === "date" ? "" : "date"))}>
+        <RailButton disabled={!canWrite} active={pane === "date"} onClick={() => setPane((current) => (current === "date" ? "" : "date"))}>
           Tarih
         </RailButton>
         <RailButton
+          disabled={!canWrite}
           active={pane === "check"}
           onClick={() => {
             setPane((current) => (current === "check" ? "" : "check"));
@@ -1192,10 +1249,10 @@ function CardBody({
         >
           Kontrol
         </RailButton>
-        <RailButton active={pane === "work"} onClick={() => setPane((current) => (current === "work" ? "" : "work"))}>
+        <RailButton disabled={!canWrite} active={pane === "work"} onClick={() => setPane((current) => (current === "work" ? "" : "work"))}>
           İş kaydı
         </RailButton>
-        <button type="button" className="rounded-lg bg-muted px-3 py-2 text-left text-sm" onClick={onArchive}>
+        <button type="button" disabled={!canWrite} className="rounded-lg bg-muted px-3 py-2 text-left text-sm disabled:opacity-40" onClick={onArchive}>
           {card.archived ? "Geri al" : "Arşivle"}
         </button>
       </div>
@@ -1272,6 +1329,7 @@ function CardBody({
       <textarea
         value={title}
         aria-label="Kart başlığı"
+        readOnly={!canWrite}
         onChange={(event) => setTitle(event.target.value)}
         onBlur={saveText}
         rows={2}
@@ -1293,15 +1351,45 @@ function CardBody({
           {card.due ? `${shortDay(card.due)} · ${dueLabel(today, card.due)}` : "Tarih seç"}
         </button>
       </div>
-      <textarea
-        value={description}
-        aria-label="Açıklama"
-        placeholder="Açıklama ekle"
-        onChange={(event) => setDescription(event.target.value)}
-        onBlur={saveText}
-        rows={3}
-        className="w-full resize-none rounded-xl bg-muted/60 px-3 py-2 text-sm outline-none"
-      />
+      <div className="grid gap-1">
+        <div className="flex flex-wrap gap-1">
+          <button type="button" disabled={!canWrite} className="rounded-full border px-2 py-0.5 text-xs disabled:opacity-40" onMouseDown={(event) => event.preventDefault()} onClick={() => markDescription("bold")}>
+            Kalın
+          </button>
+          {MARK_COLORS.map((item) => (
+            <button
+              key={item}
+              type="button"
+              disabled={!canWrite}
+              aria-label={item}
+              className="size-4 rounded-full disabled:opacity-40"
+              style={{ background: MARK_INK[item] }}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => markDescription("color", item)}
+            />
+          ))}
+          <button type="button" disabled={!canWrite} className="rounded-full border px-2 py-0.5 text-xs disabled:opacity-40" onMouseDown={(event) => event.preventDefault()} onClick={() => markDescription("item")}>
+            Madde
+          </button>
+        </div>
+        <textarea
+          ref={descRef}
+          value={description}
+          aria-label="Açıklama"
+          placeholder="Açıklama ekle"
+          readOnly={!canWrite}
+          onChange={(event) => setDescription(event.target.value)}
+          onSelect={(event) => {
+            markRange.current = { start: event.currentTarget.selectionStart, end: event.currentTarget.selectionEnd };
+          }}
+          onBlur={saveText}
+          rows={3}
+          className="w-full resize-none rounded-xl bg-muted/60 px-3 py-2 text-sm outline-none"
+        />
+        {parseMarks(extractItems(description).text).some((mark) => mark.kind !== "text") ? (
+          <MarkText text={extractItems(description).text} className="text-sm" />
+        ) : null}
+      </div>
       <section className="grid gap-2">
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-semibold">Kontrol</h3>
@@ -1330,6 +1418,7 @@ function CardBody({
               onToggle={() => onToggleCheck(item.id)}
               onConvert={() => onConvertCheck(item)}
               onAssign={(person) => onAssignCheck(item.id, person)}
+              writable={canWrite}
               onNote={(body) => onCheckNote(item.id, body)}
               onDropBefore={() => {
                 if (draggingCheck) onPlaceCheck(draggingCheck, item.id);
@@ -1347,8 +1436,8 @@ function CardBody({
             setCheckBody("");
           }}
         >
-          <Input ref={checkRef} value={checkBody} onChange={(event) => setCheckBody(event.target.value)} placeholder="Madde ekle" aria-label="Kontrol maddesi" className="h-8" />
-          <button type="submit" className="rounded-lg bg-foreground px-2 text-xs text-background">
+          <Input ref={checkRef} disabled={!canWrite} value={checkBody} onChange={(event) => setCheckBody(event.target.value)} placeholder="Madde ekle" aria-label="Kontrol maddesi" className="h-8" />
+          <button type="submit" disabled={!canWrite} className="rounded-lg bg-foreground px-2 text-xs text-background disabled:opacity-40">
             Ekle
           </button>
         </form>
@@ -1366,7 +1455,7 @@ function CardBody({
             </li>
           ))}
         </ul>
-        <MentionBox people={people} onSubmit={onComment} />
+        <MentionBox disabled={!canWrite} people={people} onSubmit={onComment} />
       </section>
       {activity.length > 0 ? (
         <section className="grid gap-1">
@@ -1384,9 +1473,9 @@ function CardBody({
   );
 }
 
-function RailButton({ active, onClick, children }: { active: boolean; onClick: () => void; children: ReactNode }) {
+function RailButton({ active, disabled, onClick, children }: { active: boolean; disabled?: boolean; onClick: () => void; children: ReactNode }) {
   return (
-    <button type="button" onClick={onClick} className={cn("rounded-lg px-3 py-2 text-left text-sm", active ? "bg-foreground text-background" : "bg-muted")}>
+    <button type="button" disabled={disabled} onClick={onClick} className={cn("rounded-lg px-3 py-2 text-left text-sm disabled:opacity-40", active ? "bg-foreground text-background" : "bg-muted")}>
       {children}
     </button>
   );
@@ -1466,7 +1555,7 @@ function MonthCalendar({
   );
 }
 
-function MentionBox({ people, onSubmit }: { people: Person[]; onSubmit: (body: string, mentioned: Person[]) => void }) {
+function MentionBox({ people, disabled, onSubmit }: { people: Person[]; disabled?: boolean; onSubmit: (body: string, mentioned: Person[]) => void }) {
   const [value, setValue] = useState("");
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -1521,6 +1610,7 @@ function MentionBox({ people, onSubmit }: { people: Person[]; onSubmit: (body: s
           ref={ref}
           value={value}
           aria-label="Yorum"
+          disabled={disabled}
           placeholder="@ ile birine yaz"
           rows={3}
           onChange={(event) => sync(event.target.value, event.target.selectionStart)}
@@ -1542,7 +1632,7 @@ function MentionBox({ people, onSubmit }: { people: Person[]; onSubmit: (body: s
           </ul>
         ) : null}
       </div>
-      <button type="submit" className="justify-self-start rounded-lg bg-foreground px-3 py-1.5 text-sm text-background">
+      <button type="submit" disabled={disabled} className="justify-self-start rounded-lg bg-foreground px-3 py-1.5 text-sm text-background disabled:opacity-40">
         Gönder
       </button>
     </form>
@@ -1637,6 +1727,7 @@ function CardMenu({
   onArchive,
   onDate,
   onAdd,
+  locked = false,
 }: {
   x: number;
   y: number;
@@ -1650,6 +1741,7 @@ function CardMenu({
   onArchive: () => void;
   onDate: () => void;
   onAdd: () => void;
+  locked?: boolean;
 }) {
   const [moveOpen, setMoveOpen] = useState(false);
   if (!card) return null;
@@ -1660,11 +1752,11 @@ function CardMenu({
       <button type="button" className="fixed inset-0 z-50 cursor-default" aria-label="Menüyü kapat" onClick={onClose} />
       <div className="fixed z-50 w-52 rounded-xl border bg-card p-1 shadow-xl" style={{ left, top }}>
         <p className="px-2 py-1 text-[11px] text-muted-foreground">{card.reporterName ? `${card.reporterName} açtı` : "Kayıt"}</p>
-        <MenuItem hint="E" onClick={onEdit}>Adı düzenle</MenuItem>
-        <MenuItem hint="D" onClick={onDate}>Tarih</MenuItem>
-        <MenuItem hint="C" onClick={onAdd}>Kart ekle</MenuItem>
+        <MenuItem hint="E" disabled={locked} onClick={onEdit}>Adı düzenle</MenuItem>
+        <MenuItem hint="D" disabled={locked} onClick={onDate}>Tarih</MenuItem>
+        <MenuItem hint="C" disabled={locked} onClick={onAdd}>Kart ekle</MenuItem>
         <MenuItem onClick={onOpen}>Kartı aç</MenuItem>
-        <MenuItem onClick={() => setMoveOpen((value) => !value)}>Listeye taşı</MenuItem>
+        <MenuItem disabled={locked} onClick={() => setMoveOpen((value) => !value)}>Listeye taşı</MenuItem>
         {moveOpen
           ? lists
               .filter((list) => list.id !== card.listId)
@@ -1674,16 +1766,16 @@ function CardMenu({
                 </MenuItem>
               ))
           : null}
-        <MenuItem onClick={onCopy}>Çoğalt</MenuItem>
-        <MenuItem onClick={onArchive}>{card.archived ? "Arşivden çıkar" : "Arşivle"}</MenuItem>
+        <MenuItem disabled={locked} onClick={onCopy}>Çoğalt</MenuItem>
+        <MenuItem disabled={locked} onClick={onArchive}>{card.archived ? "Arşivden çıkar" : "Arşivle"}</MenuItem>
       </div>
     </>
   );
 }
 
-function MenuItem({ children, hint, onClick }: { children: ReactNode; hint?: string; onClick: () => void }) {
+function MenuItem({ children, hint, disabled, onClick }: { children: ReactNode; hint?: string; disabled?: boolean; onClick: () => void }) {
   return (
-    <button type="button" className="flex w-full items-center justify-between gap-3 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-muted" onClick={onClick}>
+    <button type="button" disabled={disabled} className="flex w-full items-center justify-between gap-3 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-muted disabled:opacity-40" onClick={onClick}>
       <span>{children}</span>
       {hint ? <span className="text-[11px] text-muted-foreground">{hint}</span> : null}
     </button>
@@ -1864,11 +1956,11 @@ function CountList({ title, rows, empty }: { title: string; rows: { key: string;
   );
 }
 
-function ListName({ id, name, onRename }: { id: string; name: string; onRename: (id: string, name: string) => void }) {
-  return <ListNameField key={name} id={id} name={name} onRename={onRename} />;
+function ListName({ id, name, locked, onRename }: { id: string; name: string; locked?: boolean; onRename: (id: string, name: string) => void }) {
+  return <ListNameField key={name} id={id} name={name} locked={locked} onRename={onRename} />;
 }
 
-function ListNameField({ id, name, onRename }: { id: string; name: string; onRename: (id: string, name: string) => void }) {
+function ListNameField({ id, name, locked, onRename }: { id: string; name: string; locked?: boolean; onRename: (id: string, name: string) => void }) {
   const [value, setValue] = useState(name);
   return (
     <form
@@ -1883,6 +1975,7 @@ function ListNameField({ id, name, onRename }: { id: string; name: string; onRen
       <input
         value={value}
         aria-label="Liste adı"
+        readOnly={locked}
         onChange={(event) => setValue(event.target.value)}
         onBlur={(event) => {
           if (value.trim() && value.trim() !== name) event.currentTarget.form?.requestSubmit();
@@ -1893,7 +1986,7 @@ function ListNameField({ id, name, onRename }: { id: string; name: string; onRen
   );
 }
 
-function Composer({ openToken, onAdd }: { openToken: number; onAdd: (title: string) => void }) {
+function Composer({ openToken, locked, onAdd }: { openToken: number; locked?: boolean; onAdd: (title: string) => void }) {
   const [open, setOpen] = useState(false);
   const [seen, setSeen] = useState(openToken);
   const [title, setTitle] = useState("");
@@ -1904,7 +1997,7 @@ function Composer({ openToken, onAdd }: { openToken: number; onAdd: (title: stri
   }
   if (!open) {
     return (
-      <button type="button" className="mx-2 mb-2 rounded-lg px-2 py-1.5 text-left text-sm text-muted-foreground hover:bg-card" onClick={() => setOpen(true)}>
+      <button type="button" disabled={locked} className="mx-2 mb-2 rounded-lg px-2 py-1.5 text-left text-sm text-muted-foreground hover:bg-card disabled:opacity-40" onClick={() => setOpen(true)}>
         + Kart ekle
       </button>
     );
@@ -1949,7 +2042,7 @@ function Composer({ openToken, onAdd }: { openToken: number; onAdd: (title: stri
   );
 }
 
-function ListComposer({ onAdd }: { onAdd: (name: string) => void }) {
+function ListComposer({ locked, onAdd }: { locked?: boolean; onAdd: (name: string) => void }) {
   const [name, setName] = useState("");
   return (
     <form
@@ -1966,6 +2059,7 @@ function ListComposer({ onAdd }: { onAdd: (name: string) => void }) {
         value={name}
         onChange={(event) => setName(event.target.value)}
         placeholder="Liste ekle"
+        disabled={locked}
         aria-label="Yeni liste"
         className="h-8 w-full bg-transparent text-sm outline-none"
       />
@@ -2043,6 +2137,7 @@ function CheckRow({
   people,
   notes,
   selfId,
+  writable = true,
   onToggle,
   onConvert,
   onAssign,
@@ -2053,6 +2148,7 @@ function CheckRow({
   people: Person[];
   notes: CheckNote[];
   selfId: string;
+  writable?: boolean;
   onToggle: () => void;
   onConvert: () => void;
   onAssign: (person: Person | null) => void;
@@ -2073,14 +2169,15 @@ function CheckRow({
       <div className="group/item flex items-start justify-between gap-2">
         <button
           type="button"
-          draggable
+          draggable={writable}
+          disabled={!writable}
           onDragStart={() => {
             draggingCheck = item.id;
           }}
           onDragEnd={() => {
             draggingCheck = "";
           }}
-          className={item.done ? "cursor-grab text-left text-sm text-muted-foreground line-through" : "cursor-grab text-left text-sm"}
+          className={item.done ? "cursor-grab text-left text-sm text-muted-foreground line-through disabled:cursor-default" : "cursor-grab text-left text-sm disabled:cursor-default"}
           onClick={onToggle}
         >
           {item.done ? "✓" : "○"} {item.body}
@@ -2089,12 +2186,13 @@ function CheckRow({
           <button
             type="button"
             aria-label="Sorumlu"
-            className="rounded-full"
+            disabled={!writable}
+            className="rounded-full disabled:opacity-40"
             onClick={() => setPicking((value) => !value)}
           >
             {item.assigneeName ? <Avatar name={item.assigneeName} title={item.assigneeName} /> : <span className="text-[11px] text-muted-foreground">Kişi</span>}
           </button>
-          <button type="button" className="text-[11px] text-muted-foreground opacity-0 group-hover/item:opacity-100" onClick={onConvert}>
+          <button type="button" disabled={!writable} className="text-[11px] text-muted-foreground opacity-0 group-hover/item:opacity-100 disabled:opacity-40" onClick={onConvert}>
             Karta çevir
           </button>
         </div>
@@ -2184,6 +2282,30 @@ function initials(name: string) {
 function shortDay(iso: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
   return `${Number(iso.slice(8, 10))} ${MONTHS[Number(iso.slice(5, 7)) - 1] ?? ""}`;
+}
+
+const MARK_INK: Record<string, string> = {
+  copper: "#c4622d",
+  pine: "#1a2421",
+  ink: "#1c1917",
+  clay: "#a15c12",
+  moss: "#2f6d4f",
+  gold: "#a16207",
+  rose: "#9f1239",
+  sky: "#24527a",
+};
+
+function MarkText({ text, className }: { text: string; className?: string }) {
+  const marks = parseMarks(text);
+  return (
+    <p className={cn(className, "whitespace-pre-wrap")}>
+      {marks.map((mark, index) => {
+        if (mark.kind === "bold") return <strong key={index}>{mark.text}</strong>;
+        if (mark.kind === "color") return <span key={index} style={{ color: MARK_INK[mark.color] }}>{mark.text}</span>;
+        return <span key={index}>{mark.text}</span>;
+      })}
+    </p>
+  );
 }
 
 function swatch(color: string) {

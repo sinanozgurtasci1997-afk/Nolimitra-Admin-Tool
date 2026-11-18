@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { addDays, contractPhase, daysUntil, istanbulStamp, monthBounds, shiftMonth } from "@/lib/dates";
 import { sql } from "@/lib/db";
 import type { ContractPhase } from "@/lib/dates";
+import { boardRole, visibleProjectSql, type BoardRole } from "@/lib/board-access";
 import { cardHref } from "@/lib/labels";
 
 type Row = Record<string, unknown>;
@@ -772,11 +773,16 @@ export type ProjectDetail = {
   brandName: string;
   lists: ProjectListRow[];
   labels: ProjectLabel[];
-  members: { id: string; name: string }[];
+  members: { id: string; name: string; role: string }[];
+  invites: { id: string; email: string; role: string; status: string }[];
+  links: { id: string; name: string }[];
+  role: BoardRole;
   cards: ProjectCard[];
 };
 
-export async function listProjects(companyId = ""): Promise<ProjectSummary[]> {
+export type Access = { personId: string | null; role: string | null };
+
+export async function listProjects(companyId: string, access: Access): Promise<ProjectSummary[]> {
   const rows = await sql<Row>(
     `select p.*,
       coalesce(c.name, '') as company_name,
@@ -789,9 +795,10 @@ export async function listProjects(companyId = ""): Promise<ProjectSummary[]> {
      left join companies c on c.id = p.company_id
      left join brands b on b.id = p.brand_id
      where ($1 = '' or p.company_id = $1)
+       and ${visibleProjectSql("3", "2")}
      order by p.created_at desc, p.name
      limit 200`,
-    [companyId],
+    [companyId, access.role ?? "", access.personId ?? ""],
   );
   return rows.map((row) => ({
     id: str(row, "id"),
@@ -805,7 +812,50 @@ export async function listProjects(companyId = ""): Promise<ProjectSummary[]> {
   }));
 }
 
-export async function getProject(id: string, today: string): Promise<ProjectDetail | null> {
+export type MineCard = {
+  id: string;
+  title: string;
+  projectId: string;
+  projectName: string;
+  due: string;
+  overdue: boolean;
+};
+
+export async function listMyCards(access: Access, today: string): Promise<MineCard[]> {
+  if (!access.personId) return [];
+  const rows = await sql<Row>(
+    `select t.id, t.title, t.due_date, t.column_key, p.id as project_id, p.name as project_name
+     from tasks t
+     join project_lists l on l.id = t.list_id
+     join projects p on p.id = l.project_id
+     where t.archived = false
+       and t.column_key <> 'done'
+       and (
+         t.assignee_id = $1
+         or exists (select 1 from task_members m where m.task_id = t.id and m.person_id = $1)
+         or exists (select 1 from checklist_items c where c.task_id = t.id and c.assignee_id = $1 and c.done = false)
+       )
+       and ${visibleProjectSql("3", "2")}
+     order by t.due_date is null, t.due_date, t.title
+     limit 80`,
+    [access.personId, access.role ?? "", access.personId],
+  );
+  return rows.map((row) => {
+    const due = str(row, "due_date");
+    return {
+      id: str(row, "id"),
+      title: str(row, "title"),
+      projectId: str(row, "project_id"),
+      projectName: str(row, "project_name"),
+      due,
+      overdue: Boolean(due) && due < today,
+    };
+  });
+}
+
+export async function getProject(id: string, today: string, access: Access): Promise<ProjectDetail | null> {
+  const role = await boardRole(access.personId, access.role, id);
+  if (!role) return null;
   const rows = await sql<Row>(
     `select p.*, coalesce(c.name, '') as company_name, coalesce(b.name, '') as brand_name
      from projects p
@@ -822,7 +872,7 @@ export async function getProject(id: string, today: string): Promise<ProjectDeta
   );
   const labels = await sql<Row>("select * from labels where project_id = $1 order by name", [id]);
   const members = await sql<Row>(
-    `select p.id, p.name
+    `select p.id, p.name, pm.role
      from project_members pm
      join people p on p.id = pm.person_id
      where pm.project_id = $1
@@ -875,7 +925,10 @@ export async function getProject(id: string, today: string): Promise<ProjectDeta
       sort: num(row, "sort_order"),
     })),
     labels: labels.map((row) => ({ id: str(row, "id"), name: str(row, "name"), color: str(row, "color") })),
-    members: members.map((row) => ({ id: str(row, "id"), name: str(row, "name") })),
+    members: members.map((row) => ({ id: str(row, "id"), name: str(row, "name"), role: str(row, "role") })),
+    invites: role === "admin" ? await listInvites(id) : [],
+    links: await listVisibleLinks(id, access),
+    role,
     cards: tasks.map((row) => {
       const task = mapTask(row, today);
       return {
@@ -900,6 +953,55 @@ export async function getProject(id: string, today: string): Promise<ProjectDeta
       };
     }),
   };
+}
+
+async function listInvites(projectId: string) {
+  const rows = await sql<Row>(
+    "select id, email, role, status from project_invites where project_id = $1 order by email",
+    [projectId],
+  );
+  return rows.map((row) => ({
+    id: str(row, "id"),
+    email: str(row, "email"),
+    role: str(row, "role"),
+    status: str(row, "status"),
+  }));
+}
+
+async function listVisibleLinks(projectId: string, access: Access) {
+  const rows = await sql<Row>(
+    `select p.id, p.name
+     from project_links k
+     join projects p on p.id = case when k.left_id = $1 then k.right_id else k.left_id end
+     where (k.left_id = $1 or k.right_id = $1)
+       and ${visibleProjectSql("3", "2")}
+     order by p.name`,
+    [projectId, access.role ?? "", access.personId ?? ""],
+  );
+  return rows.map((row) => ({ id: str(row, "id"), name: str(row, "name") }));
+}
+
+export type DayCard = { id: string; title: string; projectId: string; projectName: string; assignee: string };
+
+export async function listDayCards(day: string, access: Access): Promise<DayCard[]> {
+  const rows = await sql<Row>(
+    `select t.id, t.title, p.id as project_id, p.name as project_name, coalesce(a.name, '') as assignee_name
+     from tasks t
+     join project_lists l on l.id = t.list_id
+     join projects p on p.id = l.project_id
+     left join people a on a.id = t.assignee_id
+     where t.due_date = $1 and t.archived = false
+       and ${visibleProjectSql("3", "2")}
+     order by p.name, t.title`,
+    [day, access.role ?? "", access.personId ?? ""],
+  );
+  return rows.map((row) => ({
+    id: str(row, "id"),
+    title: str(row, "title"),
+    projectId: str(row, "project_id"),
+    projectName: str(row, "project_name"),
+    assignee: str(row, "assignee_name"),
+  }));
 }
 
 export async function syncDesk(today: string) {
@@ -1138,17 +1240,19 @@ export type CalendarMark = {
   href: string;
 };
 
-export async function calendarMarks(period: string, today: string): Promise<CalendarMark[]> {
+export async function calendarMarks(period: string, today: string, access: Access): Promise<CalendarMark[]> {
   const { start, end } = monthBounds(period);
   const marks: CalendarMark[] = [];
   const tasks = await sql<Row>(
-    `select t.id, t.title, t.due_date, coalesce(pl.project_id, '') as project_id
+    `select t.id, t.title, t.due_date, p.id as project_id
      from tasks t
-     left join project_lists pl on pl.id = t.list_id
-     where t.due_date >= $1 and t.due_date <= $2
+     join project_lists pl on pl.id = t.list_id
+     join projects p on p.id = pl.project_id
+     where t.due_date >= $1 and t.due_date <= $4
+       and ${visibleProjectSql("3", "2")}
      order by t.due_date
      limit 200`,
-    [start, end],
+    [start, access.role ?? "", access.personId ?? "", end],
   );
   for (const row of tasks) {
     marks.push({

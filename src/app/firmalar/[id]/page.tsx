@@ -47,7 +47,7 @@ async function CompanyPage({ params }: { params: Promise<{ id: string }> }) {
     const [people, quarter, projects] = await Promise.all([
       listPeople(today),
       outlookMonths(month, 3, id),
-      listProjects(id),
+      listProjects(id, { personId: actor.personId, role: actor.role }),
     ]);
     return { ...company, people, quarter, projects, money: actor.money };
   });

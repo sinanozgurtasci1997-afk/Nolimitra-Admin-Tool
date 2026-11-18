@@ -502,10 +502,40 @@ export async function insertSample() {
   }
   for (const personId of ["p_deniz", "p_ece", "p_kerem", "p_selin", "p_emre"]) {
     await sql(
-      "insert into project_members (project_id, person_id) values ('pr_nora', $1) on conflict do nothing",
-      [personId],
+      "insert into project_members (project_id, person_id, role) values ('pr_nora', $1, $2) on conflict (project_id, person_id) do nothing",
+      [personId, personId === "p_deniz" ? "admin" : "edit"],
     );
   }
+  await put("projects", { id: "pr_ajans", name: "Ajans içi", company_id: null, brand_id: null, is_sample: true });
+  for (const [id, name, sort, service] of [
+    ["pl_ajans_seo", "SEO", 1, "seo"],
+    ["pl_ajans_web", "Web Tasarım", 2, "software"],
+    ["pl_ajans_perf", "Performans Pazarlama", 3, "performance"],
+    ["pl_ajans_analiz", "Analiz", 4, null],
+  ] as const) {
+    await put("project_lists", { id, project_id: "pr_ajans", name, sort_order: sort, service });
+  }
+  await sql(
+    "insert into project_members (project_id, person_id, role) values ('pr_ajans', 'p_deniz', 'admin'), ('pr_ajans', 'p_ece', 'edit') on conflict (project_id, person_id) do nothing",
+  );
+  await put("tasks", {
+    id: "t_ajans_toplanti",
+    title: "Haftalık iç toplantı",
+    description: "Pazartesi kısa tur.",
+    company_id: null,
+    brand_id: null,
+    service: null,
+    column_key: "todo",
+    priority: "normal",
+    assignee_id: "p_ece",
+    reporter_id: "p_deniz",
+    due_date: "2026-11-20",
+    list_id: "pl_ajans_analiz",
+    sort_order: 1,
+    is_sample: true,
+  });
+  await sql("insert into task_members (task_id, person_id) values ('t_ajans_toplanti', 'p_ece') on conflict do nothing");
+  await sql("insert into project_links (left_id, right_id) values ('pr_ajans', 'pr_nora') on conflict do nothing");
   const cardPeople = [
     ["t_nora_kreatif", "p_ece"],
     ["t_nora_kreatif", "p_selin"],

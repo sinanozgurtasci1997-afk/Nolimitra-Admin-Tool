@@ -5,7 +5,8 @@ import { Gate, MonthSwitch, PageFallback } from "@/components/bits";
 import { withDesk } from "@/lib/gate";
 import { first } from "@/lib/format";
 import { isPeriod, istanbulToday, lastDay, monthBounds, weekday } from "@/lib/dates";
-import { calendarMarks, syncDesk, type CalendarMark } from "@/lib/queries";
+import { resolveActor } from "@/lib/access";
+import { calendarMarks, listDayCards, syncDesk, type CalendarMark } from "@/lib/queries";
 
 export const instant = false;
 export const metadata = { title: "Takvim" };
@@ -33,12 +34,18 @@ async function CalendarPage({ searchParams }: { searchParams: Search }) {
   const today = istanbulToday();
   const requested = first(params.ay);
   const month = isPeriod(requested) ? requested : today.slice(0, 7);
-  const result = await withDesk(async () => {
+  const gun = first(params.gun);
+  const result = await withDesk(async (viewer) => {
     await syncDesk(today);
-    return calendarMarks(month, today);
+    const actor = await resolveActor(viewer);
+    const access = { personId: actor.personId, role: actor.role };
+    const marks = await calendarMarks(month, today, access);
+    const day = gun && gun.startsWith(month) ? gun : "";
+    const cards = day ? await listDayCards(day, access) : [];
+    return { marks, cards, day };
   });
   if (!result.viewer) return <Gate />;
-  const marks = result.data;
+  const { marks, cards, day } = result.data;
   const { start } = monthBounds(month);
   const offset = weekday(start);
   const count = lastDay(Number(month.slice(0, 4)), Number(month.slice(5, 7)));
@@ -62,7 +69,9 @@ async function CalendarPage({ searchParams }: { searchParams: Search }) {
           <div key={`${day}-${index}`} className={day ? "min-h-24 rounded-xl border bg-card p-1.5" : "min-h-24"}>
             {day ? (
               <>
-                <p className={day === today ? "text-sm font-semibold text-copper" : "text-sm"}>{Number(day.slice(8))}</p>
+                <Link href={`/takvim?ay=${month}&gun=${day}`} className={day === today ? "text-sm font-semibold text-copper" : "text-sm"}>
+                  {Number(day.slice(8))}
+                </Link>
                 <ul className="mt-1 grid gap-1">
                   {marks
                     .filter((mark) => mark.day === day)
@@ -80,6 +89,25 @@ async function CalendarPage({ searchParams }: { searchParams: Search }) {
           </div>
         ))}
       </div>
+      {day ? (
+        <section className="grid gap-2">
+          <h2 className="font-heading text-2xl">{Number(day.slice(8))} {["Ocak","Şubat","Mart","Nisan","Mayıs","Haziran","Temmuz","Ağustos","Eylül","Ekim","Kasım","Aralık"][Number(day.slice(5, 7)) - 1]}</h2>
+          {cards.length === 0 ? <p className="text-sm text-muted-foreground">Bu günde kart yok.</p> : null}
+          <ul className="divide-y rounded-2xl border bg-card">
+            {cards.map((card) => (
+              <li key={card.id}>
+                <Link href={`/projeler/${card.projectId}?kart=${card.id}`} className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-muted/60">
+                  <span>
+                    <span className="block font-medium">{card.title}</span>
+                    <span className="text-sm text-muted-foreground">{card.projectName}</span>
+                  </span>
+                  <span className="text-sm">{card.assignee || "Atanan yok"}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
     </div>
   );
 }
