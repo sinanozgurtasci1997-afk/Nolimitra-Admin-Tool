@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { connection } from "next/server";
-import { BoardAccess } from "@/components/board-access";
+import { BoardTitle } from "@/components/board-access";
 import { PageTitle } from "@/components/page-title";
 import { ProjectBoard } from "@/components/project-board";
 import { Gate, PageFallback } from "@/components/bits";
@@ -59,19 +59,19 @@ async function BoardPage({ params, searchParams }: { params: Promise<{ id: strin
         <Link href={project.companyId ? `/projeler?firma=${project.companyId}` : "/projeler"} className="text-sm text-muted-foreground underline">
           Projeler
         </Link>
-        <h1 className="mt-1 font-heading text-4xl tracking-tight">{project.name}</h1>
+        <BoardTitle
+          name={project.name}
+          projectId={project.id}
+          role={project.role}
+          members={project.members}
+          invites={project.invites}
+          links={project.links}
+          choices={visible.map((item) => ({ id: item.id, name: item.name }))}
+        />
         <p className="mt-1 text-sm text-muted-foreground">
           {[project.companyName, project.brandName].filter(Boolean).join(" · ") || "Ajans içi"}
         </p>
       </div>
-      <BoardAccess
-        projectId={project.id}
-        role={project.role}
-        members={project.members}
-        invites={project.invites}
-        links={project.links}
-        choices={visible.map((item) => ({ id: item.id, name: item.name }))}
-      />
       <ProjectBoard
         projectId={project.id}
         lists={project.lists.map((list) => ({ id: list.id, name: list.name }))}
