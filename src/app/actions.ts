@@ -146,24 +146,33 @@ export async function saveCompany(_prev: ActionState, form: FormData): Promise<A
     if (fail(email)) return { error: email.error, done: false };
     const id = idRaw || newId();
     if (idRaw && !(await exists("companies", idRaw))) return { error: "Firma bulunamadı.", done: false };
+    const website = readUrl(form, "website");
+    if (fail(website)) return { error: website.error, done: false };
     const fields = [
       readOptional(form, "legal_name", 160),
+      readOptional(form, "tax_no", 20),
+      readOptional(form, "tax_office", 80),
       readOptional(form, "sector", 80),
       readOptional(form, "contact_name", 120),
       email,
       readOptional(form, "phone", 40),
+      readOptional(form, "city", 80),
+      readOptional(form, "address", 240),
+      website,
       readNotes(form),
     ] as const;
     if (idRaw) {
       await sql(
-        `update companies set name = $2, legal_name = $3, sector = $4, status = $5, contact_name = $6, email = $7, phone = $8, notes = $9 where id = $1`,
-        [id, name, fields[0], fields[1], status, fields[2], fields[3], fields[4], fields[5]],
+        `update companies set name=$2, legal_name=$3, tax_no=$4, tax_office=$5, sector=$6, status=$7,
+         contact_name=$8, email=$9, phone=$10, city=$11, address=$12, website=$13, notes=$14 where id=$1`,
+        [id, name, ...fields.slice(0, 4), status, ...fields.slice(4)],
       );
     } else {
       await sql(
-        `insert into companies (id, name, legal_name, sector, status, contact_name, email, phone, notes, is_sample)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, false)`,
-        [id, name, fields[0], fields[1], status, fields[2], fields[3], fields[4], fields[5]],
+        `insert into companies (
+          id, name, legal_name, tax_no, tax_office, sector, status, contact_name, email, phone, city, address, website, notes, is_sample
+        ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,false)`,
+        [id, name, ...fields.slice(0, 4), status, ...fields.slice(4)],
       );
       await sql(
         `insert into boards (id, name, kind, company_id, is_sample) values ($1, $2, 'company', $3, false)

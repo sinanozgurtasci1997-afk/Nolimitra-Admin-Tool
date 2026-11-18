@@ -564,11 +564,16 @@ export async function getCompany(id: string, today: string) {
       id: str(row, "id"),
       name: str(row, "name"),
       legalName: str(row, "legal_name"),
+      taxNo: str(row, "tax_no"),
+      taxOffice: str(row, "tax_office"),
       sector: str(row, "sector"),
       status: str(row, "status"),
       contactName: str(row, "contact_name"),
       email: str(row, "email"),
       phone: str(row, "phone"),
+      city: str(row, "city"),
+      address: str(row, "address"),
+      website: str(row, "website"),
       notes: str(row, "notes"),
     },
     brands: brands.map((item) => ({
@@ -667,6 +672,45 @@ export async function listCredentialRefs(kind: string) {
     companyName: str(row, "company_name"),
     brandName: str(row, "brand_name"),
   }));
+}
+
+export type ConnectionLink = {
+  id: string;
+  companyId: string;
+  brandId: string;
+  kind: string;
+  label: string;
+  url: string;
+  externalRef: string;
+};
+
+export async function listConnectionBoard(): Promise<{
+  companies: { id: string; name: string }[];
+  brands: { id: string; companyId: string; name: string }[];
+  links: ConnectionLink[];
+}> {
+  const [companies, brands, links] = await Promise.all([
+    sql<Row>("select id, name from companies order by name"),
+    sql<Row>("select id, company_id, name from brands order by name"),
+    sql<Row>(
+      `select id, company_id, brand_id, kind, label, url, external_ref
+       from credentials
+       order by kind, label`,
+    ),
+  ]);
+  return {
+    companies: companies.map((row) => ({ id: str(row, "id"), name: str(row, "name") })),
+    brands: brands.map((row) => ({ id: str(row, "id"), companyId: str(row, "company_id"), name: str(row, "name") })),
+    links: links.map((row) => ({
+      id: str(row, "id"),
+      companyId: str(row, "company_id"),
+      brandId: str(row, "brand_id"),
+      kind: str(row, "kind"),
+      label: str(row, "label"),
+      url: str(row, "url"),
+      externalRef: str(row, "external_ref"),
+    })),
+  };
 }
 
 export async function listStores(): Promise<StoreRow[]> {

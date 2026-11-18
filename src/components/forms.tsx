@@ -164,6 +164,12 @@ export function CompanyDialog() {
   );
 }
 
+const COMPANY_TABS = [
+  { id: "kimlik", name: "Kimlik" },
+  { id: "iletisim", name: "İletişim" },
+  { id: "not", name: "Not" },
+] as const;
+
 export function CompanyFields({
   company,
 }: {
@@ -171,51 +177,96 @@ export function CompanyFields({
     id: string;
     name: string;
     legalName: string;
+    taxNo: string;
+    taxOffice: string;
     sector: string;
     status: string;
     contactName: string;
     email: string;
     phone: string;
+    city: string;
+    address: string;
+    website: string;
     notes: string;
   };
 }) {
+  const [tab, setTab] = useState<(typeof COMPANY_TABS)[number]["id"]>("kimlik");
   return (
     <>
       {company ? <input type="hidden" name="id" value={company.id} /> : null}
-      <Field label="Firma adı">
-        <Input name="name" required defaultValue={company?.name} maxLength={120} />
-      </Field>
-      <Field label="Ünvan">
-        <Input name="legal_name" defaultValue={company?.legalName} maxLength={160} />
-      </Field>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="Sektör">
-          <Input name="sector" defaultValue={company?.sector} maxLength={80} />
+      <div role="tablist" className="flex gap-1 rounded-full bg-muted p-1">
+        {COMPANY_TABS.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            role="tab"
+            aria-selected={tab === item.id}
+            onClick={() => setTab(item.id)}
+            className={tab === item.id ? "flex-1 rounded-full bg-card px-3 py-1.5 text-sm font-medium" : "flex-1 rounded-full px-3 py-1.5 text-sm text-muted-foreground"}
+          >
+            {item.name}
+          </button>
+        ))}
+      </div>
+      <div hidden={tab !== "kimlik"} className="grid gap-3">
+        <Field label="Firma adı">
+          <Input name="name" required defaultValue={company?.name} maxLength={120} />
         </Field>
-        <Field label="Durum">
-          <Select name="status" defaultValue={company?.status ?? "active"}>
-            {COMPANY_STATUSES.map((status) => (
-              <option key={status} value={status}>
-                {COMPANY_STATUS_LABEL[status]}
-              </option>
-            ))}
-          </Select>
+        <Field label="Ünvan">
+          <Input name="legal_name" defaultValue={company?.legalName} maxLength={160} />
+        </Field>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Vergi no">
+            <Input name="tax_no" defaultValue={company?.taxNo} maxLength={20} />
+          </Field>
+          <Field label="Vergi dairesi">
+            <Input name="tax_office" defaultValue={company?.taxOffice} maxLength={80} />
+          </Field>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Sektör">
+            <Input name="sector" defaultValue={company?.sector} maxLength={80} />
+          </Field>
+          <Field label="Durum">
+            <Select name="status" defaultValue={company?.status ?? "active"}>
+              {COMPANY_STATUSES.map((status) => (
+                <option key={status} value={status}>
+                  {COMPANY_STATUS_LABEL[status]}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        </div>
+      </div>
+      <div hidden={tab !== "iletisim"} className="grid gap-3">
+        <Field label="İlgili kişi">
+          <Input name="contact_name" defaultValue={company?.contactName} maxLength={120} />
+        </Field>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="E-posta">
+            <Input name="email" type="email" defaultValue={company?.email} maxLength={160} />
+          </Field>
+          <Field label="Telefon">
+            <Input name="phone" defaultValue={company?.phone} maxLength={40} />
+          </Field>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Şehir">
+            <Input name="city" defaultValue={company?.city} maxLength={80} />
+          </Field>
+          <Field label="Site">
+            <Input name="website" placeholder="https://" defaultValue={company?.website} />
+          </Field>
+        </div>
+        <Field label="Adres">
+          <Input name="address" defaultValue={company?.address} maxLength={240} />
         </Field>
       </div>
-      <Field label="İlgili kişi">
-        <Input name="contact_name" defaultValue={company?.contactName} maxLength={120} />
-      </Field>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="E-posta">
-          <Input name="email" type="email" defaultValue={company?.email} maxLength={160} />
-        </Field>
-        <Field label="Telefon">
-          <Input name="phone" defaultValue={company?.phone} maxLength={40} />
+      <div hidden={tab !== "not"} className="grid gap-3">
+        <Field label="Not">
+          <Textarea name="notes" defaultValue={company?.notes} />
         </Field>
       </div>
-      <Field label="Not">
-        <Textarea name="notes" defaultValue={company?.notes} />
-      </Field>
     </>
   );
 }
