@@ -972,7 +972,7 @@ function CardFace({
       onDragOver={onDragOverCard}
       onDrop={onDropCard}
       className={cn(
-        "group relative cursor-grab overflow-hidden rounded-xl border bg-card shadow-sm active:cursor-grabbing",
+        "group relative w-full min-w-0 cursor-grab overflow-hidden rounded-xl border bg-card shadow-sm active:cursor-grabbing",
         dropping && "ring-2 ring-copper",
         card.done && "opacity-70",
       )}
@@ -991,9 +991,9 @@ function CardFace({
       >
         Düzenle
       </button>
-      <div className="grid gap-2 p-2.5">
+      <div className="grid min-w-0 gap-2 p-2.5">
         {card.labels.length > 0 ? (
-          <div className="flex flex-wrap gap-1 pr-10">
+          <div className="flex min-w-0 flex-wrap gap-1 pr-12">
             {card.labels.map((label) => (
               <span key={label.id} className={cn("rounded px-1.5 py-0.5 text-[11px] font-medium", swatch(label.color), chipText(label.color))}>
                 {label.name}
@@ -1031,7 +1031,7 @@ function CardFace({
             />
           </form>
         ) : (
-          <div className="flex items-start gap-2">
+          <div className="flex min-w-0 items-start gap-2 pr-12">
             <button
               type="button"
               aria-label={card.done ? "Yeniden aç" : "Tamamla"}
@@ -1043,31 +1043,33 @@ function CardFace({
               }}
               className={cn("mt-0.5 size-4 shrink-0 rounded-full border", card.done ? "border-emerald-700 bg-emerald-700" : "border-muted-foreground/50")}
             />
-            <button type="button" className={cn("text-left text-sm font-medium leading-5", card.done && "line-through")} onClick={onOpen}>
+            <button type="button" className={cn("min-w-0 break-words text-left text-sm font-medium leading-5", card.done && "line-through")} onClick={onOpen}>
               {card.title}
             </button>
           </div>
         )}
-        {card.description ? <MarkText text={card.description} className="line-clamp-2 text-xs leading-4 text-muted-foreground" /> : null}
+        {card.description ? <MarkText text={card.description} className="line-clamp-2 min-w-0 break-words text-xs leading-4 text-muted-foreground" /> : null}
         {mine.some((item) => !item.done) ? (
-          <ul className="grid gap-1">
+          <ul className="grid min-w-0 gap-1">
             {mine
               .filter((item) => !item.done)
               .slice(0, 3)
               .map((item) => {
                 const reply = notes.filter((note) => note.itemId === item.id).at(-1);
                 return (
-                  <li key={item.id} className="flex items-center gap-1 text-[11px] leading-4">
-                    <span className="text-muted-foreground">○</span>
-                    <span className="truncate">{item.body}</span>
-                    {item.assigneeName ? <Avatar name={item.assigneeName} title={item.assigneeName} /> : null}
-                    {reply ? <span className="truncate text-muted-foreground">· {reply.body}</span> : null}
+                  <li key={item.id} className="grid min-w-0 gap-0.5 text-[11px] leading-4">
+                    <span className="flex min-w-0 items-center gap-1">
+                      <span className="shrink-0 text-muted-foreground">○</span>
+                      <span className="min-w-0 flex-1 truncate">{item.body}</span>
+                      {item.assigneeName ? <Avatar name={item.assigneeName} title={item.assigneeName} small /> : null}
+                    </span>
+                    {reply ? <span className="truncate pl-4 text-muted-foreground">· {reply.body}</span> : null}
                   </li>
                 );
               })}
           </ul>
         ) : null}
-        <div className="flex flex-wrap items-center gap-1 text-[11px]">
+        <div className="flex min-w-0 flex-wrap items-center gap-1 text-[11px]">
           {card.brandName ? <span className="text-muted-foreground">{card.brandName}</span> : null}
           {card.due ? (
             <span
@@ -1087,17 +1089,17 @@ function CardFace({
             </span>
           ) : null}
           {mine.length > 0 ? (
-            <span className={cn("inline-flex items-center gap-1 rounded px-1.5 py-0.5", done === mine.length ? "bg-emerald-700/10 text-emerald-800" : "bg-muted text-muted-foreground")}>
+            <span className={cn("inline-flex max-w-full items-center gap-1 rounded px-1.5 py-0.5", done === mine.length ? "bg-emerald-700/10 text-emerald-800" : "bg-muted text-muted-foreground")}>
               {done}/{mine.length}
               {owners.slice(0, 3).map(([id, name]) => (
-                <Avatar key={id} name={name} title={name} />
+                <Avatar key={id} name={name} title={name} small />
               ))}
             </span>
           ) : null}
           {noteCount > 0 ? <span className="rounded bg-muted px-1.5 py-0.5 text-muted-foreground">{noteCount} not</span> : null}
           {card.reporterName ? <span className="text-muted-foreground">{card.reporterName.split(" ")[0]} açtı</span> : null}
           {work ? (
-            <span title={work.name} className="max-w-28 truncate rounded bg-muted px-1.5 py-0.5 text-muted-foreground">
+            <span title={work.name} className="max-w-full min-w-0 truncate rounded bg-muted px-1.5 py-0.5 text-muted-foreground">
               {work.name}
             </span>
           ) : null}
@@ -2259,9 +2261,15 @@ function FilterChip({ pressed, onClick, children }: { pressed: boolean; onClick:
   );
 }
 
-function Avatar({ name, title }: { name: string; title?: string }) {
+function Avatar({ name, title, small = false }: { name: string; title?: string; small?: boolean }) {
   return (
-    <span title={title ?? name} className="grid size-6 place-items-center rounded-full border border-card bg-pine text-[10px] text-paper">
+    <span
+      title={title ?? name}
+      className={cn(
+        "grid shrink-0 place-items-center rounded-full border border-card bg-pine leading-none text-paper",
+        small ? "size-4 text-[8px]" : "size-5 text-[9px]",
+      )}
+    >
       {initials(name)}
     </span>
   );
@@ -2298,7 +2306,7 @@ const MARK_INK: Record<string, string> = {
 function MarkText({ text, className }: { text: string; className?: string }) {
   const marks = parseMarks(text);
   return (
-    <p className={cn(className, "whitespace-pre-wrap")}>
+    <p className={cn(className, "min-w-0 whitespace-pre-wrap break-words")}>
       {marks.map((mark, index) => {
         if (mark.kind === "bold") return <strong key={index}>{mark.text}</strong>;
         if (mark.kind === "color") return <span key={index} style={{ color: MARK_INK[mark.color] }}>{mark.text}</span>;
