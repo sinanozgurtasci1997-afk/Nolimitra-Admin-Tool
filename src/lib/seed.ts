@@ -485,6 +485,7 @@ export async function insertSample() {
   await put("labels", { id: "lb_lansman", project_id: "pr_nora", name: "Lansman", color: "copper" });
   await put("labels", { id: "lb_teknik", project_id: "pr_nora", name: "Teknik", color: "ink" });
   await sql("update tasks set list_id = 'pl_nora_seo' where id in ('t_nora_sema', 't_nora_link')");
+  await sql("update tasks set start_date = '2026-11-18' where id = 't_nora_sema'");
   await sql("update tasks set list_id = 'pl_nora_web' where id = 't_nora_men'");
   await sql("update tasks set list_id = 'pl_nora_perf' where id = 't_nora_kreatif'");
   const links = [

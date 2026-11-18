@@ -65,6 +65,7 @@ export type BoardCard = {
   companyName: string;
   brandName: string;
   service: string;
+  start: string;
   due: string;
   overdue: boolean;
   archived: boolean;
@@ -196,7 +197,7 @@ export function ProjectBoard({
     }
     if (needle && !`${item.title} ${item.description}`.toLocaleLowerCase("tr").includes(needle)) return false;
     if (dueFilter === "late" && !item.overdue) return false;
-    if (dueFilter === "today" && item.due !== today) return false;
+    if (dueFilter === "today" && item.due !== today && item.start !== today) return false;
     if (dueFilter === "done" && !item.done) return false;
     return true;
   });
@@ -219,6 +220,7 @@ export function ProjectBoard({
       companyName: company.name,
       brandName: company.brand,
       service: "",
+      start: "",
       due: "",
       overdue: false,
       archived: false,
@@ -694,19 +696,23 @@ export function ProjectBoard({
                 }
               })();
             }}
-            onDue={(due) => {
+            onDates={(start, due) => {
+              if (start && due && start > due) {
+                setError("Başlangıç, bitişten sonra olamaz.");
+                return;
+              }
               const previous = board;
               setBoard((snapshot) => ({
                 ...snapshot,
                 cards: snapshot.cards.map((item) =>
-                  item.id === card.id ? { ...item, due, overdue: Boolean(due) && due < today && !item.archived } : item,
+                  item.id === card.id ? { ...item, start, due, overdue: Boolean(due) && due < today && !item.archived } : item,
                 ),
                 activity: [
-                  { id: crypto.randomUUID(), taskId: card.id, actor: self.name || "Siz", body: due ? `Termin: ${due}.` : "Termin kalktı.", at: "şimdi" },
+                  { id: crypto.randomUUID(), taskId: card.id, actor: self.name || "Siz", body: `Başlangıç ${start || "yok"}, bitiş ${due || "yok"}.`, at: "şimdi" },
                   ...snapshot.activity,
                 ],
               }));
-              void setDue(idleState, quiet({ task_id: card.id, due_date: due })).then((result) => {
+              void setDue(idleState, quiet({ task_id: card.id, start_date: start, due_date: due })).then((result) => {
                 if (result.error) fail(result.error, previous);
               });
             }}
@@ -775,6 +781,7 @@ export function ProjectBoard({
                 companyName: card.companyName,
                 brandName: card.brandName,
                 service: card.service,
+                start: "",
                 due: "",
                 overdue: false,
                 archived: false,
@@ -1072,21 +1079,21 @@ function CardFace({
         ) : null}
         <div className="flex min-w-0 flex-wrap items-center gap-1 text-[11px]">
           {card.brandName ? <span className="text-muted-foreground">{card.brandName}</span> : null}
-          {card.due ? (
+          {card.start || card.due ? (
             <span
-              title={dueLabel(today, card.due)}
+              title={dateSpanTitle(card.start, card.due, today)}
               className={cn(
                 "rounded px-1.5 py-0.5 font-medium",
                 card.done
                   ? "bg-emerald-700/15 text-emerald-800"
                   : card.overdue
                     ? "bg-destructive/15 text-destructive"
-                    : card.due === today
+                    : card.due === today || card.start === today
                       ? "bg-copper/15 text-copper"
                       : "bg-muted text-muted-foreground",
               )}
             >
-              {shortDay(card.due)}
+              {dateSpanLabel(card.start, card.due)}
             </span>
           ) : null}
           {mine.length > 0 ? (
@@ -1131,7 +1138,7 @@ function CardBody({
   today,
   canWrite,
   onText,
-  onDue,
+  onDates,
   onToggleLabel,
   onCreateLabel,
   onToggleMember,
@@ -1159,7 +1166,7 @@ function CardBody({
   today: string;
   canWrite: boolean;
   onText: (title: string, description: string) => void;
-  onDue: (due: string) => void;
+  onDates: (start: string, due: string) => void;
   onToggleLabel: (label: Label) => void;
   onCreateLabel: (name: string, color: string) => void;
   onToggleMember: (person: Person) => void;
@@ -1327,7 +1334,9 @@ function CardBody({
           </form>
         </div>
       ) : null}
-      {pane === "date" ? <MonthCalendar value={card.due} today={today} onPick={onDue} onClear={() => onDue("")} /> : null}
+      {pane === "date" ? (
+        <DateSpan start={card.start} due={card.due} opened={card.openedAt} today={today} locked={!canWrite} onChange={onDates} />
+      ) : null}
       {pane === "work" ? <WorkForm card={card} work={work} today={today} name={workName} onName={setWorkName} onSave={onWork} /> : null}
       <textarea
         value={title}
@@ -1350,8 +1359,8 @@ function CardBody({
             {label.name}
           </span>
         ))}
-        <button type="button" className={cn("rounded px-2 py-1 text-xs", card.due ? "bg-muted" : "border border-dashed")} onClick={() => setPane("date")}>
-          {card.due ? `${shortDay(card.due)} · ${dueLabel(today, card.due)}` : "Tarih seç"}
+        <button type="button" className={cn("rounded px-2 py-1 text-xs", card.start || card.due ? "bg-muted" : "border border-dashed")} onClick={() => setPane("date")}>
+          {card.start || card.due ? dateSpanLabel(card.start, card.due) : "Başlangıç ve bitiş"}
         </button>
       </div>
       <div className="grid gap-1">
@@ -1481,6 +1490,62 @@ function RailButton({ active, disabled, onClick, children }: { active: boolean; 
     <button type="button" disabled={disabled} onClick={onClick} className={cn("rounded-lg px-3 py-2 text-left text-sm disabled:opacity-40", active ? "bg-foreground text-background" : "bg-muted")}>
       {children}
     </button>
+  );
+}
+
+function DateSpan({
+  start,
+  due,
+  opened,
+  today,
+  locked,
+  onChange,
+}: {
+  start: string;
+  due: string;
+  opened: string;
+  today: string;
+  locked: boolean;
+  onChange: (start: string, due: string) => void;
+}) {
+  const [field, setField] = useState<"start" | "end">(due || !start ? "end" : "start");
+  const value = field === "start" ? start : due;
+  return (
+    <div className="grid gap-2">
+      <p className="text-xs text-muted-foreground">Açılış · {opened || "kayıt yok"}</p>
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          disabled={locked}
+          aria-pressed={field === "start"}
+          onClick={() => setField("start")}
+          className={cn("rounded-lg px-2 py-1 text-xs disabled:opacity-40", field === "start" ? "bg-foreground text-background" : "bg-muted")}
+        >
+          Başlangıç{start ? ` · ${shortDay(start)}` : ""}
+        </button>
+        <button
+          type="button"
+          disabled={locked}
+          aria-pressed={field === "end"}
+          onClick={() => setField("end")}
+          className={cn("rounded-lg px-2 py-1 text-xs disabled:opacity-40", field === "end" ? "bg-foreground text-background" : "bg-muted")}
+        >
+          Bitiş{due ? ` · ${shortDay(due)}` : ""}
+        </button>
+      </div>
+      <MonthCalendar
+        value={value}
+        today={today}
+        onPick={(day) => {
+          if (locked) return;
+          onChange(field === "start" ? day : start, field === "end" ? day : due);
+        }}
+        onClear={() => {
+          if (locked) return;
+          onChange(field === "start" ? "" : start, field === "end" ? "" : due);
+        }}
+      />
+    </div>
   );
 }
 
@@ -2289,6 +2354,20 @@ function quiet(fields: Record<string, string>) {
 function initials(name: string) {
   const parts = name.trim().split(/\s+/);
   return ((parts[0]?.[0] ?? "") + (parts[1]?.[0] ?? "")).toLocaleUpperCase("tr");
+}
+
+function dateSpanLabel(start: string, due: string) {
+  if (start && due && start !== due) return `${shortDay(start)}–${shortDay(due)}`;
+  if (due) return shortDay(due);
+  if (start) return shortDay(start);
+  return "";
+}
+
+function dateSpanTitle(start: string, due: string, today: string) {
+  const bits = [];
+  if (start) bits.push(`Başlangıç ${shortDay(start)}`);
+  if (due) bits.push(`Bitiş ${shortDay(due)}, ${dueLabel(today, due)}`);
+  return bits.join(" · ");
 }
 
 function shortDay(iso: string) {

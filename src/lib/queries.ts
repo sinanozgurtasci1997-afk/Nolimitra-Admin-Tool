@@ -144,6 +144,7 @@ export type TaskRow = {
   reporterId: string;
   reporterName: string;
   openedAt: string;
+  start: string;
   due: string;
   contractId: string;
   campaignId: string;
@@ -217,7 +218,7 @@ export type MoneyBucket = { service: string; currency: string; amount: number };
 const taskSelect = `
   select
     t.id, t.title, t.description, t.company_id, t.brand_id, t.service, t.column_key, t.priority,
-    t.assignee_id, t.reporter_id, t.due_date, t.contract_id, t.campaign_id, t.created_at, t.updated_at,
+    t.assignee_id, t.reporter_id, t.start_date, t.due_date, t.contract_id, t.campaign_id, t.created_at, t.updated_at,
     t.list_id, t.archived,
     coalesce(c.name, '') as company_name,
     coalesce(b.name, '') as brand_name,
@@ -253,6 +254,7 @@ function mapTask(row: Row, today: string): TaskRow {
     reporterId: str(row, "reporter_id"),
     reporterName: str(row, "reporter_name"),
     openedAt: istanbulStamp(row.created_at),
+    start: str(row, "start_date"),
     due,
     contractId: str(row, "contract_id"),
     campaignId: str(row, "campaign_id"),
@@ -752,6 +754,7 @@ export type ProjectCard = {
   companyName: string;
   brandName: string;
   service: string;
+  start: string;
   due: string;
   overdue: boolean;
   archived: boolean;
@@ -940,6 +943,7 @@ export async function getProject(id: string, today: string, access: Access): Pro
         companyName: task.companyName,
         brandName: task.brandName,
         service: task.service,
+        start: task.start,
         due: task.due,
         overdue: task.overdue,
         archived: task.archived,
@@ -981,27 +985,33 @@ async function listVisibleLinks(projectId: string, access: Access) {
   return rows.map((row) => ({ id: str(row, "id"), name: str(row, "name") }));
 }
 
-export type DayCard = { id: string; title: string; projectId: string; projectName: string; assignee: string };
+export type DayCard = { id: string; title: string; projectId: string; projectName: string; assignee: string; edge: string };
 
 export async function listDayCards(day: string, access: Access): Promise<DayCard[]> {
   const rows = await sql<Row>(
-    `select t.id, t.title, p.id as project_id, p.name as project_name, coalesce(a.name, '') as assignee_name
+    `select t.id, t.title, t.start_date, t.due_date, p.id as project_id, p.name as project_name, coalesce(a.name, '') as assignee_name
      from tasks t
      join project_lists l on l.id = t.list_id
      join projects p on p.id = l.project_id
      left join people a on a.id = t.assignee_id
-     where t.due_date = $1 and t.archived = false
+     where t.archived = false and (t.due_date = $1 or t.start_date = $1)
        and ${visibleProjectSql("3", "2")}
      order by p.name, t.title`,
     [day, access.role ?? "", access.personId ?? ""],
   );
-  return rows.map((row) => ({
-    id: str(row, "id"),
-    title: str(row, "title"),
-    projectId: str(row, "project_id"),
-    projectName: str(row, "project_name"),
-    assignee: str(row, "assignee_name"),
-  }));
+  return rows.map((row) => {
+    const start = str(row, "start_date");
+    const due = str(row, "due_date");
+    const edge = start === day && due === day ? "Başlangıç ve bitiş" : start === day ? "Başlangıç" : "Bitiş";
+    return {
+      id: str(row, "id"),
+      title: str(row, "title"),
+      projectId: str(row, "project_id"),
+      projectName: str(row, "project_name"),
+      assignee: str(row, "assignee_name"),
+      edge,
+    };
+  });
 }
 
 export async function syncDesk(today: string) {
@@ -1244,19 +1254,27 @@ export async function calendarMarks(period: string, today: string, access: Acces
   const { start, end } = monthBounds(period);
   const marks: CalendarMark[] = [];
   const tasks = await sql<Row>(
-    `select t.id, t.title, t.due_date, p.id as project_id
+    `select t.id, t.title, t.due_date as day, p.id as project_id
      from tasks t
      join project_lists pl on pl.id = t.list_id
      join projects p on p.id = pl.project_id
      where t.due_date >= $1 and t.due_date <= $4
        and ${visibleProjectSql("3", "2")}
-     order by t.due_date
+     union all
+     select t.id, t.title, t.start_date, p.id
+     from tasks t
+     join project_lists pl on pl.id = t.list_id
+     join projects p on p.id = pl.project_id
+     where t.start_date >= $1 and t.start_date <= $4
+       and t.start_date is distinct from t.due_date
+       and ${visibleProjectSql("3", "2")}
+     order by 3
      limit 200`,
     [start, access.role ?? "", access.personId ?? "", end],
   );
   for (const row of tasks) {
     marks.push({
-      day: str(row, "due_date"),
+      day: str(row, "day"),
       kind: "task",
       title: str(row, "title"),
       href: cardHref(str(row, "id"), str(row, "project_id")),

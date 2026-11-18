@@ -101,7 +101,10 @@ async function CalendarPage({ searchParams }: { searchParams: Search }) {
                     <span className="block font-medium">{card.title}</span>
                     <span className="text-sm text-muted-foreground">{card.projectName}</span>
                   </span>
-                  <span className="text-sm">{card.assignee || "Atanan yok"}</span>
+                  <span className="text-right text-sm">
+                    <span className="block">{card.edge}</span>
+                    <span className="text-muted-foreground">{card.assignee || "Atanan yok"}</span>
+                  </span>
                 </Link>
               </li>
             ))}

@@ -1114,9 +1114,9 @@ export async function copyCard(form: FormData): Promise<ActionState> {
     await sql(
       `insert into tasks (
         id, title, description, company_id, brand_id, service, list_id, column_key, priority,
-        assignee_id, reporter_id, due_date, sort_order, is_sample
+        assignee_id, reporter_id, start_date, due_date, sort_order, is_sample
       ) values (
-        $1,$2,$3,$4,$5,$6,$7,'todo',$8,$9,$10,$11,
+        $1,$2,$3,$4,$5,$6,$7,'todo',$8,$9,$10,$11,$12,
         (select coalesce(max(sort_order), 0) + 1 from tasks where list_id = $7),
         false
       ) on conflict (id) do nothing`,
@@ -1131,6 +1131,7 @@ export async function copyCard(form: FormData): Promise<ActionState> {
         source.priority ?? "normal",
         actor.personId,
         actor.personId,
+        source.start_date,
         source.due_date,
       ],
     );
@@ -1377,15 +1378,22 @@ export async function setDue(_prev: ActionState, form: FormData): Promise<Action
     if (fail(id)) return { error: id.error, done: false };
     const denied = await allow(viewer, await projectOfTask(id), "edit");
     if (denied) return denied;
-    const due = readDay(form, "due_date", "Termin", false);
+    const due = readDay(form, "due_date", "Bitiş", false);
+    const start = readDay(form, "start_date", "Başlangıç", false);
     if (fail(due)) return { error: due.error, done: false };
-    const updated = await sql("update tasks set due_date = $2, updated_at = now() where id = $1 returning id", [id, due || null]);
+    if (fail(start)) return { error: start.error, done: false };
+    if (start && due && start > due) return { error: "Başlangıç, bitişten sonra olamaz.", done: false };
+    const updated = await sql(
+      "update tasks set start_date = $2, due_date = $3, updated_at = now() where id = $1 returning id",
+      [id, start || null, due || null],
+    );
     if (!updated.length) return { error: "Kart bulunamadı.", done: false };
+    const note = `Başlangıç ${start || "yok"}, bitiş ${due || "yok"}.`;
     await sql("insert into task_events (id, task_id, actor_name, body) values ($1,$2,$3,$4)", [
       newId(),
       id,
       actorName(viewer),
-      due ? `Termin: ${due}.` : "Termin kalktı.",
+      note,
     ]);
     return finish(form);
   });
