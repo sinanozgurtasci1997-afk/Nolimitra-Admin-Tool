@@ -1062,7 +1062,8 @@ export async function createProject(_prev: ActionState, form: FormData): Promise
     ]);
     await insertDefaultLists(id);
     await sql("insert into project_members (project_id, person_id, role) values ($1,$2,'admin')", [id, actor.personId]);
-    return saved(`/projeler/${id}`);
+    revalidatePath("/projeler");
+    return { error: "", done: true, go: `/projeler/${id}` };
   });
 }
 

@@ -5,7 +5,7 @@ import { connection } from "next/server";
 import { BoardTitle } from "@/components/board-access";
 import { PageTitle } from "@/components/page-title";
 import { ProjectBoard } from "@/components/project-board";
-import { Gate, PageFallback } from "@/components/bits";
+import { Gate } from "@/components/bits";
 import { resolveActor } from "@/lib/access";
 import { withDesk } from "@/lib/gate";
 import { first } from "@/lib/format";
@@ -20,9 +20,22 @@ type Search = Promise<Record<string, string | string[] | undefined>>;
 
 export default function Page({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Search }) {
   return (
-    <Suspense fallback={<PageFallback title="Proje" />}>
+    <Suspense fallback={<BoardFrame />}>
       <BoardPage params={params} searchParams={searchParams} />
     </Suspense>
+  );
+}
+
+function BoardFrame() {
+  return (
+    <div className="flex flex-col gap-3 md:-mx-8 md:-my-8 md:h-[calc(100dvh-3.5rem)] md:px-6 md:pt-4 md:pb-3" aria-busy="true">
+      <div className="h-10 w-64 rounded-lg bg-muted" />
+      <div className="flex min-h-0 flex-1 gap-3 overflow-hidden">
+        {Array.from({ length: 4 }).map((_, index) => (
+          <div key={index} className="h-[68dvh] w-72 shrink-0 rounded-xl bg-muted md:h-full" />
+        ))}
+      </div>
+    </div>
   );
 }
 
@@ -36,16 +49,16 @@ async function BoardPage({ params, searchParams }: { params: Promise<{ id: strin
   const result = await withDesk(async (viewer) => {
     const actor = await resolveActor(viewer);
     const access = { personId: actor.personId, role: actor.role };
-    const project = await getProject(id, today, access);
-    if (!project) return null;
-    const [checks, notes, comments, campaigns, activity, visible] = await Promise.all([
-      listChecks(project.id),
-      listCheckNotes(project.id),
-      listComments(project.id),
-      listCampaigns(project.companyId ? { companyId: project.companyId } : {}),
-      listProjectActivity(project.id),
+    const [project, checks, notes, comments, activity, visible] = await Promise.all([
+      getProject(id, today, access),
+      listChecks(id),
+      listCheckNotes(id),
+      listComments(id),
+      listProjectActivity(id),
       listProjects("", access),
     ]);
+    if (!project) return null;
+    const campaigns = await listCampaigns(project.companyId ? { companyId: project.companyId } : {});
     return { project, checks, notes, comments, campaigns, activity, visible, self: { id: actor.personId ?? "", name: actor.name } };
   });
   if (!result.viewer) return <Gate />;

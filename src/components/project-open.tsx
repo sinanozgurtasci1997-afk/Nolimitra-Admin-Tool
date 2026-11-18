@@ -3,7 +3,7 @@
 import { useActionState, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createProject } from "@/app/actions";
-import { Select } from "@/components/fields";
+import { Field, Select } from "@/components/fields";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { idleState } from "@/lib/action-state";
@@ -22,6 +22,7 @@ export function ProjectOpen({
 }) {
   const router = useRouter();
   const went = useRef(false);
+  const [open, setOpen] = useState(false);
   const [company, setCompany] = useState(companyId);
   const [state, action, pending] = useActionState(createProject, idleState);
   const visible = brands.filter((brand) => !company || brand.companyId === company);
@@ -36,41 +37,51 @@ export function ProjectOpen({
     router.push(state.go);
   }, [pending, router, state.done, state.go]);
 
+  if (!open) {
+    return (
+      <button type="button" onClick={() => setOpen(true)} className="h-9 rounded-full bg-primary px-4 text-sm text-primary-foreground">
+        Yeni pano
+      </button>
+    );
+  }
+
   return (
-    <form action={action} className="grid gap-3 rounded-2xl border bg-card p-4">
-      <div>
+    <form action={action} className="grid w-full gap-3 rounded-2xl border bg-card p-4 sm:grid-cols-2">
+      <div className="flex items-center justify-between sm:col-span-2">
         <h2 className="font-heading text-xl">Yeni pano</h2>
-        <p className="mt-1 text-sm text-muted-foreground">Ad ve kısa tanım. Listeler pano açılınca gelir.</p>
+        <button type="button" onClick={() => setOpen(false)} className="text-sm text-muted-foreground">
+          Vazgeç
+        </button>
       </div>
-      <Input name="name" placeholder="Pano adı" aria-label="Pano adı" required />
-      <textarea
-        name="description"
-        rows={2}
-        placeholder="Bu pano ne için?"
-        aria-label="Tanım"
-        className="w-full resize-none rounded-lg border bg-background px-3 py-2 text-sm outline-none"
-      />
-      <div className="grid gap-2 sm:grid-cols-2">
+      <Field label="Ad">
+        <Input name="name" placeholder="Marka çalışması" aria-label="Pano adı" required autoFocus />
+      </Field>
+      <Field label="Tanım">
+        <Input name="description" placeholder="Ne için açılıyor" aria-label="Tanım" />
+      </Field>
+      <Field label="Firma">
         <Select name="company_id" value={company} onChange={(event) => setCompany(event.target.value)} aria-label="Firma">
-          <option value="">Ajans içi</option>
+          <option value="">Ajans işi</option>
           {companies.map((item) => (
             <option key={item.id} value={item.id}>
               {item.name}
             </option>
           ))}
         </Select>
+      </Field>
+      <Field label="Marka">
         <Select key={company} name="brand_id" defaultValue="" aria-label="Marka">
-          <option value="">Marka yok</option>
+          <option value="">Yok</option>
           {visible.map((brand) => (
             <option key={brand.id} value={brand.id}>
               {brand.name}
             </option>
           ))}
         </Select>
-      </div>
-      <div className="flex items-center gap-3">
+      </Field>
+      <div className="flex items-center gap-3 sm:col-span-2">
         <Button type="submit" disabled={pending}>
-          {pending ? "Açılıyor…" : "Panoyu aç"}
+          {pending ? "Açılıyor…" : "Aç"}
         </Button>
         {state.error ? (
           <p role="alert" className="text-sm text-destructive">

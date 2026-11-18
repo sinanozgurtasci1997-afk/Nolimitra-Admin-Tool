@@ -831,12 +831,17 @@ export type MineCard = {
   projectName: string;
   due: string;
   overdue: boolean;
+  reason: "Kart" | "Madde";
 };
 
 export async function listMyCards(access: Access, today: string): Promise<MineCard[]> {
   if (!access.personId) return [];
   const rows = await sql<Row>(
-    `select t.id, t.title, t.due_date, t.column_key, p.id as project_id, p.name as project_name
+    `select t.id, t.title, t.due_date, t.column_key, p.id as project_id, p.name as project_name,
+       case
+         when t.assignee_id = $1 or exists (select 1 from task_members m where m.task_id = t.id and m.person_id = $1) then 'Kart'
+         else 'Madde'
+       end as reason
      from tasks t
      join project_lists l on l.id = t.list_id
      join projects p on p.id = l.project_id
@@ -861,6 +866,7 @@ export async function listMyCards(access: Access, today: string): Promise<MineCa
       projectName: str(row, "project_name"),
       due,
       overdue: Boolean(due) && due < today,
+      reason: str(row, "reason") === "Madde" ? "Madde" : "Kart",
     };
   });
 }
@@ -868,47 +874,48 @@ export async function listMyCards(access: Access, today: string): Promise<MineCa
 export async function getProject(id: string, today: string, access: Access): Promise<ProjectDetail | null> {
   const role = await boardRole(access.personId, access.role, id);
   if (!role) return null;
-  const rows = await sql<Row>(
-    `select p.*, coalesce(c.name, '') as company_name, coalesce(b.name, '') as brand_name
-     from projects p
-     left join companies c on c.id = p.company_id
-     left join brands b on b.id = p.brand_id
-     where p.id = $1`,
-    [id],
-  );
+  const [rows, lists, labels, members, tasks, labelLinks, cardMembers, invites, links] = await Promise.all([
+    sql<Row>(
+      `select p.*, coalesce(c.name, '') as company_name, coalesce(b.name, '') as brand_name
+       from projects p
+       left join companies c on c.id = p.company_id
+       left join brands b on b.id = p.brand_id
+       where p.id = $1`,
+      [id],
+    ),
+    sql<Row>("select * from project_lists where project_id = $1 order by sort_order, name", [id]),
+    sql<Row>("select * from labels where project_id = $1 order by name", [id]),
+    sql<Row>(
+      `select p.id, p.name, pm.role
+       from project_members pm
+       join people p on p.id = pm.person_id
+       where pm.project_id = $1
+       order by p.name`,
+      [id],
+    ),
+    sql<Row>(`${taskSelect} where pl.project_id = $1 order by t.sort_order, t.title`, [id]),
+    sql<Row>(
+      `select tl.task_id, lb.id, lb.name, lb.color
+       from task_labels tl
+       join labels lb on lb.id = tl.label_id
+       where lb.project_id = $1`,
+      [id],
+    ),
+    sql<Row>(
+      `select tm.task_id, p.id, p.name
+       from task_members tm
+       join tasks t on t.id = tm.task_id
+       join project_lists l on l.id = t.list_id
+       join people p on p.id = tm.person_id
+       where l.project_id = $1
+       order by p.name`,
+      [id],
+    ),
+    role === "admin" ? listInvites(id) : Promise.resolve([]),
+    listVisibleLinks(id, access),
+  ]);
   if (!rows[0]) return null;
   const project = rows[0];
-  const lists = await sql<Row>(
-    "select * from project_lists where project_id = $1 order by sort_order, name",
-    [id],
-  );
-  const labels = await sql<Row>("select * from labels where project_id = $1 order by name", [id]);
-  const members = await sql<Row>(
-    `select p.id, p.name, pm.role
-     from project_members pm
-     join people p on p.id = pm.person_id
-     where pm.project_id = $1
-     order by p.name`,
-    [id],
-  );
-  const tasks = await sql<Row>(`${taskSelect} where pl.project_id = $1 order by t.sort_order, t.title`, [id]);
-  const labelLinks = await sql<Row>(
-    `select tl.task_id, lb.id, lb.name, lb.color
-     from task_labels tl
-     join labels lb on lb.id = tl.label_id
-     where lb.project_id = $1`,
-    [id],
-  );
-  const cardMembers = await sql<Row>(
-    `select tm.task_id, p.id, p.name
-     from task_members tm
-     join tasks t on t.id = tm.task_id
-     join project_lists l on l.id = t.list_id
-     join people p on p.id = tm.person_id
-     where l.project_id = $1
-     order by p.name`,
-    [id],
-  );
   const labelByTask = new Map<string, ProjectLabel[]>();
   for (const row of labelLinks) {
     const taskId = str(row, "task_id");
@@ -939,8 +946,8 @@ export async function getProject(id: string, today: string, access: Access): Pro
     })),
     labels: labels.map((row) => ({ id: str(row, "id"), name: str(row, "name"), color: str(row, "color") })),
     members: members.map((row) => ({ id: str(row, "id"), name: str(row, "name"), role: str(row, "role") })),
-    invites: role === "admin" ? await listInvites(id) : [],
-    links: await listVisibleLinks(id, access),
+    invites,
+    links,
     role,
     cards: tasks.map((row) => {
       const task = mapTask(row, today);
