@@ -1204,6 +1204,21 @@ export async function setCardDone(form: FormData): Promise<ActionState> {
   });
 }
 
+export async function orderChecks(form: FormData): Promise<ActionState> {
+  return run(async () => {
+    const ids = String(form.get("ids") ?? "")
+      .split(",")
+      .map((item) => item.trim())
+      .filter((item) => isId(item))
+      .slice(0, 80);
+    if (!ids.length) return { error: "Sıra boş.", done: false };
+    for (let index = 0; index < ids.length; index += 1) {
+      await sql("update checklist_items set sort_order = $2 where id = $1", [ids[index], index + 1]);
+    }
+    return finish(form);
+  });
+}
+
 export async function deleteCheck(form: FormData): Promise<ActionState> {
   return run(async () => {
     const id = readIdField(form, "id", true);

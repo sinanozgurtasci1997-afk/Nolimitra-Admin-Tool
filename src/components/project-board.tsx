@@ -13,6 +13,7 @@ import {
   createLabel,
   addCheckNote,
   deleteCheck,
+  orderChecks,
   orderList,
   orderLists,
   quickAddCard,
@@ -87,6 +88,7 @@ type Snapshot = {
 };
 
 const MONTHS = ["Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara"];
+let draggingCheck = "";
 
 export function ProjectBoard({
   projectId,
@@ -297,6 +299,41 @@ export function ProjectBoard({
     });
   }
 
+  function moveListCards(fromId: string, toId: string) {
+    if (fromId === toId) return;
+    const moving = board.cards.filter((item) => item.listId === fromId && !item.archived).map((item) => ({ ...item, listId: toId }));
+    if (!moving.length) {
+      setListMenu(null);
+      return;
+    }
+    const target = board.cards.filter((item) => item.listId === toId && !item.archived);
+    const rest = board.cards.filter((item) => !((item.listId === fromId || item.listId === toId) && !item.archived));
+    const next = [...target, ...moving];
+    const previous = board;
+    setBoard({ ...board, cards: [...rest, ...next] });
+    setListMenu(null);
+    void orderList(quiet({ list_id: toId, ids: next.map((item) => item.id).join(","), moved_id: "" })).then((result) => {
+      if (result.error) fail(result.error, previous);
+    });
+  }
+
+  function placeCheck(taskId: string, id: string, beforeId: string) {
+    if (id === beforeId) return;
+    const mine = board.checks.filter((item) => item.taskId === taskId);
+    const moving = mine.find((item) => item.id === id);
+    if (!moving) return;
+    const without = mine.filter((item) => item.id !== id);
+    const index = beforeId ? without.findIndex((item) => item.id === beforeId) : without.length;
+    const next = [...without];
+    next.splice(index < 0 ? next.length : index, 0, moving);
+    const others = board.checks.filter((item) => item.taskId !== taskId);
+    const previous = board;
+    setBoard({ ...board, checks: [...others, ...next] });
+    void orderChecks(quiet({ ids: next.map((item) => item.id).join(",") })).then((result) => {
+      if (result.error) fail(result.error, previous);
+    });
+  }
+
   function archiveList(listId: string) {
     const previous = board;
     setBoard({
@@ -476,6 +513,7 @@ export function ProjectBoard({
                     checks={board.checks}
                     comments={board.comments}
                     work={board.works.find((work) => work.id === item.campaignId)}
+                    notes={board.notes}
                     today={today}
                     editing={editingId === item.id}
                     onOpen={() => {
@@ -527,6 +565,8 @@ export function ProjectBoard({
           onArchive={() => archiveList(listMenu.id)}
           onLeft={() => shiftList(listMenu.id, -1)}
           onRight={() => shiftList(listMenu.id, 1)}
+          lists={board.lists.filter((list) => list.id !== listMenu.id)}
+          onMoveAll={(listId) => moveListCards(listMenu.id, listId)}
         />
       ) : null}
       {menu ? (
@@ -738,6 +778,7 @@ export function ProjectBoard({
                 if (result.error) fail(result.error, previous);
               });
             }}
+            onPlaceCheck={(id, beforeId) => placeCheck(card.id, id, beforeId)}
             onCheckNote={(itemId, body) => {
               const id = crypto.randomUUID();
               const previous = board;
@@ -791,8 +832,19 @@ export function ProjectBoard({
                 if (result.error) fail(result.error, previous);
               });
             }}
-            onWork={async (fields) => {
+            onWork={(fields) => {
               const previous = board;
+              const tempId = card.campaignId || crypto.randomUUID();
+              const work = { id: tempId, ...fields };
+              setBoard((snapshot) => ({
+                ...snapshot,
+                works: snapshot.works.some((item) => item.id === work.id)
+                  ? snapshot.works.map((item) => (item.id === work.id ? work : item))
+                  : [...snapshot.works, work],
+                cards: snapshot.cards.map((item) =>
+                  item.id === card.id ? { ...item, campaignId: work.id, campaignName: work.name } : item,
+                ),
+              }));
               const data = quiet({
                 task_id: card.id,
                 name: fields.name,
@@ -804,21 +856,21 @@ export function ProjectBoard({
                 result_label: fields.resultLabel,
                 result_value: fields.resultValue,
               });
-              const result = await saveWorkRecord(idleState, data);
-              if (result.error || !result.id) {
-                fail(result.error || "İş kaydı açılmadı.", previous);
-                return;
-              }
-              const work = { id: result.id, ...fields };
-              setBoard((snapshot) => ({
-                ...snapshot,
-                works: snapshot.works.some((item) => item.id === work.id)
-                  ? snapshot.works.map((item) => (item.id === work.id ? work : item))
-                  : [...snapshot.works, work],
-                cards: snapshot.cards.map((item) =>
-                  item.id === card.id ? { ...item, campaignId: work.id, campaignName: work.name } : item,
-                ),
-              }));
+              void saveWorkRecord(idleState, data).then((result) => {
+                if (result.error || !result.id) {
+                  fail(result.error || "İş kaydı açılmadı.", previous);
+                  return;
+                }
+                if (result.id === tempId) return;
+                setBoard((snapshot) => ({
+                  ...snapshot,
+                  works: snapshot.works.map((item) => (item.id === tempId ? { ...item, id: result.id! } : item)),
+                  cards: snapshot.cards.map((item) =>
+                    item.campaignId === tempId ? { ...item, campaignId: result.id!, campaignName: fields.name } : item,
+                  ),
+                }));
+              });
+              return Promise.resolve();
             }}
             onAddProjectMember={(person) => {
               if (board.members.some((item) => item.id === person.id)) return;
@@ -840,6 +892,7 @@ function CardFace({
   checks,
   comments,
   work,
+  notes,
   today,
   editing,
   dropping,
@@ -856,6 +909,7 @@ function CardFace({
   checks: Check[];
   comments: Comment[];
   work?: Work;
+  notes: CheckNote[];
   today: string;
   editing: boolean;
   dropping: boolean;
@@ -871,7 +925,7 @@ function CardFace({
   const mine = checks.filter((item) => item.taskId === card.id);
   const done = mine.filter((item) => item.done).length;
   const owners = [...new Map(mine.filter((item) => item.assigneeId).map((item) => [item.assigneeId, item.assigneeName])).entries()];
-  const notes = comments.filter((item) => item.taskId === card.id).length;
+  const noteCount = comments.filter((item) => item.taskId === card.id).length;
   const [draft, setDraft] = useState(card.title);
   return (
     <article
@@ -961,6 +1015,24 @@ function CardFace({
           </div>
         )}
         {card.description ? <p className="line-clamp-2 text-xs leading-4 text-muted-foreground">{card.description}</p> : null}
+        {mine.some((item) => !item.done) ? (
+          <ul className="grid gap-1">
+            {mine
+              .filter((item) => !item.done)
+              .slice(0, 3)
+              .map((item) => {
+                const reply = notes.filter((note) => note.itemId === item.id).at(-1);
+                return (
+                  <li key={item.id} className="flex items-center gap-1 text-[11px] leading-4">
+                    <span className="text-muted-foreground">○</span>
+                    <span className="truncate">{item.body}</span>
+                    {item.assigneeName ? <Avatar name={item.assigneeName} title={item.assigneeName} /> : null}
+                    {reply ? <span className="truncate text-muted-foreground">· {reply.body}</span> : null}
+                  </li>
+                );
+              })}
+          </ul>
+        ) : null}
         <div className="flex flex-wrap items-center gap-1 text-[11px]">
           {card.brandName ? <span className="text-muted-foreground">{card.brandName}</span> : null}
           {card.due ? (
@@ -988,7 +1060,7 @@ function CardFace({
               ))}
             </span>
           ) : null}
-          {notes > 0 ? <span className="rounded bg-muted px-1.5 py-0.5 text-muted-foreground">{notes} not</span> : null}
+          {noteCount > 0 ? <span className="rounded bg-muted px-1.5 py-0.5 text-muted-foreground">{noteCount} not</span> : null}
           {card.reporterName ? <span className="text-muted-foreground">{card.reporterName.split(" ")[0]} açtı</span> : null}
           {work ? (
             <span title={work.name} className="max-w-28 truncate rounded bg-muted px-1.5 py-0.5 text-muted-foreground">
@@ -1029,6 +1101,7 @@ function CardBody({
   onAddCheck,
   onConvertCheck,
   onAssignCheck,
+  onPlaceCheck,
   onCheckNote,
   onComment,
   onArchive,
@@ -1055,6 +1128,7 @@ function CardBody({
   onAddCheck: (body: string) => void;
   onConvertCheck: (check: Check) => void;
   onAssignCheck: (id: string, person: Person | null) => void;
+  onPlaceCheck: (id: string, beforeId: string) => void;
   onCheckNote: (itemId: string, body: string) => void;
   onComment: (body: string, mentioned: Person[]) => void;
   onArchive: () => void;
@@ -1257,6 +1331,9 @@ function CardBody({
               onConvert={() => onConvertCheck(item)}
               onAssign={(person) => onAssignCheck(item.id, person)}
               onNote={(body) => onCheckNote(item.id, body)}
+              onDropBefore={() => {
+                if (draggingCheck) onPlaceCheck(draggingCheck, item.id);
+              }}
             />
           ))}
         </ul>
@@ -1507,27 +1584,40 @@ function CommentBody({ body, people }: { body: string; people: Person[] }) {
 function ListMenu({
   x,
   y,
+  lists,
   onClose,
   onSort,
   onArchive,
   onLeft,
   onRight,
+  onMoveAll,
 }: {
   x: number;
   y: number;
+  lists: List[];
   onClose: () => void;
   onSort: () => void;
   onArchive: () => void;
   onLeft: () => void;
   onRight: () => void;
+  onMoveAll: (listId: string) => void;
 }) {
+  const [moving, setMoving] = useState(false);
   return (
     <>
       <button type="button" className="fixed inset-0 z-50 cursor-default" aria-label="Menüyü kapat" onClick={onClose} />
-      <div className="fixed z-50 w-52 rounded-xl border bg-card p-1 shadow-xl" style={{ left: x, top: y }}>
+      <div className="fixed z-50 w-56 rounded-xl border bg-card p-1 shadow-xl" style={{ left: x, top: y }}>
         <MenuItem onClick={onSort}>Tarihe göre sırala</MenuItem>
         <MenuItem onClick={onLeft}>Sola al</MenuItem>
         <MenuItem onClick={onRight}>Sağa al</MenuItem>
+        <MenuItem onClick={() => setMoving((value) => !value)}>Kartları taşı</MenuItem>
+        {moving
+          ? lists.map((list) => (
+              <MenuItem key={list.id} onClick={() => onMoveAll(list.id)}>
+                {list.name}
+              </MenuItem>
+            ))
+          : null}
         <MenuItem onClick={onArchive}>Listedeki kartları arşivle</MenuItem>
       </div>
     </>
@@ -1957,6 +2047,7 @@ function CheckRow({
   onConvert,
   onAssign,
   onNote,
+  onDropBefore,
 }: {
   item: Check;
   people: Person[];
@@ -1966,13 +2057,32 @@ function CheckRow({
   onConvert: () => void;
   onAssign: (person: Person | null) => void;
   onNote: (body: string) => void;
+  onDropBefore: () => void;
 }) {
   const [picking, setPicking] = useState(false);
   const [reply, setReply] = useState("");
   return (
-    <li className="grid gap-1 rounded-lg px-1 py-1">
+    <li
+      className="grid gap-1 rounded-lg px-1 py-1"
+      onDragOver={(event) => event.preventDefault()}
+      onDrop={(event) => {
+        event.preventDefault();
+        onDropBefore();
+      }}
+    >
       <div className="group/item flex items-start justify-between gap-2">
-        <button type="button" className={item.done ? "text-left text-sm text-muted-foreground line-through" : "text-left text-sm"} onClick={onToggle}>
+        <button
+          type="button"
+          draggable
+          onDragStart={() => {
+            draggingCheck = item.id;
+          }}
+          onDragEnd={() => {
+            draggingCheck = "";
+          }}
+          className={item.done ? "cursor-grab text-left text-sm text-muted-foreground line-through" : "cursor-grab text-left text-sm"}
+          onClick={onToggle}
+        >
           {item.done ? "✓" : "○"} {item.body}
         </button>
         <div className="flex shrink-0 items-center gap-1">
