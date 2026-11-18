@@ -28,6 +28,7 @@ import {
   toggleCheck,
   toggleLabel,
 } from "@/app/actions";
+import { Archive, ArchiveRestore, Calendar, Copy, FolderInput, Pencil, Plus, SquareArrowOutUpRight } from "lucide-react";
 import { Field, Select } from "@/components/fields";
 import { Panel } from "@/components/panel";
 import { Input } from "@/components/ui/input";
@@ -1747,18 +1748,18 @@ function CardMenu({
 }) {
   const [moveOpen, setMoveOpen] = useState(false);
   if (!card) return null;
-  const left = Math.min(x, typeof window === "undefined" ? x : window.innerWidth - 220);
-  const top = Math.min(y, typeof window === "undefined" ? y : window.innerHeight - 280);
+  const left = Math.min(x, typeof window === "undefined" ? x : window.innerWidth - 248);
+  const top = Math.min(y, typeof window === "undefined" ? y : window.innerHeight - 320);
   return (
     <>
       <button type="button" className="fixed inset-0 z-50 cursor-default" aria-label="Menüyü kapat" onClick={onClose} />
-      <div className="fixed z-50 w-52 rounded-xl border bg-card p-1 shadow-xl" style={{ left, top }}>
+      <div className="fixed z-50 w-60 rounded-xl border bg-card p-1 shadow-xl" style={{ left, top }}>
         <p className="px-2 py-1 text-[11px] text-muted-foreground">{card.reporterName ? `${card.reporterName} açtı` : "Kayıt"}</p>
-        <MenuItem hint="E" disabled={locked} onClick={onEdit}>Adı düzenle</MenuItem>
-        <MenuItem hint="D" disabled={locked} onClick={onDate}>Tarih</MenuItem>
-        <MenuItem hint="C" disabled={locked} onClick={onAdd}>Kart ekle</MenuItem>
-        <MenuItem onClick={onOpen}>Kartı aç</MenuItem>
-        <MenuItem disabled={locked} onClick={() => setMoveOpen((value) => !value)}>Listeye taşı</MenuItem>
+        <MenuItem hint="E" icon={<Pencil />} disabled={locked} onClick={onEdit}>Adı düzenle</MenuItem>
+        <MenuItem hint="D" icon={<Calendar />} disabled={locked} onClick={onDate}>Tarih</MenuItem>
+        <MenuItem hint="C" icon={<Plus />} disabled={locked} onClick={onAdd}>Kart ekle</MenuItem>
+        <MenuItem icon={<SquareArrowOutUpRight />} onClick={onOpen}>Kartı aç</MenuItem>
+        <MenuItem icon={<FolderInput />} disabled={locked} onClick={() => setMoveOpen((value) => !value)}>Listeye taşı</MenuItem>
         {moveOpen
           ? lists
               .filter((list) => list.id !== card.listId)
@@ -1768,17 +1769,20 @@ function CardMenu({
                 </MenuItem>
               ))
           : null}
-        <MenuItem disabled={locked} onClick={onCopy}>Çoğalt</MenuItem>
-        <MenuItem disabled={locked} onClick={onArchive}>{card.archived ? "Arşivden çıkar" : "Arşivle"}</MenuItem>
+        <MenuItem icon={<Copy />} disabled={locked} onClick={onCopy}>Çoğalt</MenuItem>
+        <MenuItem icon={card.archived ? <ArchiveRestore /> : <Archive />} disabled={locked} onClick={onArchive}>{card.archived ? "Arşivden çıkar" : "Arşivle"}</MenuItem>
       </div>
     </>
   );
 }
 
-function MenuItem({ children, hint, disabled, onClick }: { children: ReactNode; hint?: string; disabled?: boolean; onClick: () => void }) {
+function MenuItem({ children, hint, icon, disabled, onClick }: { children: ReactNode; hint?: string; icon?: ReactNode; disabled?: boolean; onClick: () => void }) {
   return (
     <button type="button" disabled={disabled} className="flex w-full items-center justify-between gap-3 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-muted disabled:opacity-40" onClick={onClick}>
-      <span>{children}</span>
+      <span className="flex min-w-0 items-center gap-2">
+        {icon ? <span className="text-muted-foreground [&_svg]:size-4">{icon}</span> : null}
+        <span className="truncate">{children}</span>
+      </span>
       {hint ? <span className="text-[11px] text-muted-foreground">{hint}</span> : null}
     </button>
   );
