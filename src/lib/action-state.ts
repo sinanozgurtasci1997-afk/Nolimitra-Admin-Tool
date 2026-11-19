@@ -4,6 +4,8 @@ export type ActionState = {
   go?: string;
   secret?: string;
   id?: string;
+  note?: string;
+  refresh?: boolean;
 };
 
 export const idleState: ActionState = { error: "", done: false };

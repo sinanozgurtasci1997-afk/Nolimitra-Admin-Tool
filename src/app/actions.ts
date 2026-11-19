@@ -634,8 +634,10 @@ export async function openMonth(_prev: ActionState, form: FormData): Promise<Act
     if (denied) return denied;
     const period = readPeriod(form);
     if (fail(period)) return { error: period.error, done: false };
-    await ensureMonth(period);
-    return saved();
+    const count = await ensureMonth(period);
+    if (!count) return { error: "", done: true, note: "Bu ayın satırları zaten duruyor.", refresh: false };
+    revalidatePath("/aylik");
+    return { error: "", done: true, note: `${count} satır açıldı.` };
   });
 }
 

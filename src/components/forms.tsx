@@ -74,7 +74,7 @@ export function BoundForm({
     wasPending.current = false;
     onDone?.();
     if (state.go) router.push(state.go);
-    else router.refresh();
+    else if (state.refresh !== false) router.refresh();
   }, [onDone, pending, router, state]);
 
   return (
@@ -85,6 +85,7 @@ export function BoundForm({
           {state.error}
         </p>
       ) : null}
+      {state.note ? <p className="text-sm text-muted-foreground">{state.note}</p> : null}
       <Button type="submit" variant={danger ? "destructive" : "default"} disabled={pending}>
         {pending ? "Kaydediliyor…" : submitLabel}
       </Button>

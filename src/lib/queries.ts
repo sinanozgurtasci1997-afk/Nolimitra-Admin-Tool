@@ -428,7 +428,7 @@ export async function listRevenue(period: string): Promise<RevenueRow[]> {
 
 export async function ensureMonth(period: string) {
   const { start, end } = monthBounds(period);
-  await sql(
+  const rows = await sql<{ id: string }>(
     `insert into revenue_entries (
       id, contract_id, company_id, brand_id, service, period,
       expected_amount, invoiced_amount, collected_amount, currency, status, notes, is_sample
@@ -441,9 +441,11 @@ export async function ensureMonth(period: string) {
     where c.status = 'active' and c.start_date <= $2 and c.end_date >= $3
       and not exists (
         select 1 from revenue_entries r where r.contract_id = c.id and r.period = $1
-      )`,
+      )
+    returning id`,
     [period, end, start],
   );
+  return rows.length;
 }
 
 export type LedgerMove = {
