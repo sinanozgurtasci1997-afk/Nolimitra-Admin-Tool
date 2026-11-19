@@ -216,6 +216,18 @@ export async function insertSample() {
       is_sample: true,
     });
   }
+  await sql(
+    `insert into ledger_moves (id, revenue_id, kind, amount, entry_date, reference, notes)
+     select 'mv_inv_' || id, id, 'invoice', invoiced_amount, period || '-01', '', notes
+     from revenue_entries where is_sample = true and invoiced_amount > 0
+     on conflict (id) do nothing`,
+  );
+  await sql(
+    `insert into ledger_moves (id, revenue_id, kind, amount, entry_date, reference, notes)
+     select 'mv_col_' || id, id, 'collection', collected_amount, period || '-01', '', notes
+     from revenue_entries where is_sample = true and collected_amount > 0
+     on conflict (id) do nothing`,
+  );
 
   const expenses = [
     ["e_oct_maas", "2026-10", "maas", "Ekip maaşları", null, null, 186000, "paid"],
@@ -244,6 +256,12 @@ export async function insertSample() {
       is_sample: true,
     });
   }
+  await sql(
+    `insert into ledger_moves (id, expense_id, kind, amount, entry_date, reference, notes)
+     select 'mv_pay_' || id, id, 'payment', amount, period || '-01', '', notes
+     from expenses where is_sample = true and status = 'paid'
+     on conflict (id) do nothing`,
+  );
 
   const campaigns = [
     ["camp_nora_meta", "c_nora", "b_nora", "performance", "meta_ads", "Nora Kasım lansman", "2026-11", 40000, 18640, "Satış", "128"],

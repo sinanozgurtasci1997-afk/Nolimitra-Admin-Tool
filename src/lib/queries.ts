@@ -446,6 +446,39 @@ export async function ensureMonth(period: string) {
   );
 }
 
+export type LedgerMove = {
+  id: string;
+  revenueId: string;
+  expenseId: string;
+  kind: string;
+  amount: number;
+  entryDate: string;
+  reference: string;
+  notes: string;
+};
+
+export async function listLedgerMoves(period: string): Promise<LedgerMove[]> {
+  const rows = await sql<Row>(
+    `select m.*
+     from ledger_moves m
+     left join revenue_entries r on r.id = m.revenue_id
+     left join expenses e on e.id = m.expense_id
+     where r.period = $1 or e.period = $1
+     order by m.entry_date, m.created_at`,
+    [period],
+  );
+  return rows.map((row) => ({
+    id: str(row, "id"),
+    revenueId: str(row, "revenue_id"),
+    expenseId: str(row, "expense_id"),
+    kind: str(row, "kind"),
+    amount: num(row, "amount"),
+    entryDate: str(row, "entry_date"),
+    reference: str(row, "reference"),
+    notes: str(row, "notes"),
+  }));
+}
+
 export async function listExpenses(period: string): Promise<ExpenseRow[]> {
   const rows = await sql<Row>(
     `select e.*, coalesce(c.name, '') as company_name

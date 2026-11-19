@@ -6,7 +6,7 @@ import { resolveActor } from "@/lib/access";
 import { withDesk } from "@/lib/gate";
 import { first } from "@/lib/format";
 import { isPeriod, istanbulToday } from "@/lib/dates";
-import { listCompanies, listExpenses, listRevenue, syncDesk } from "@/lib/queries";
+import { listCompanies, listExpenses, listLedgerMoves, listRevenue, syncDesk } from "@/lib/queries";
 
 export const instant = false;
 export const metadata = { title: "Aylık" };
@@ -31,16 +31,17 @@ async function MonthPage({ searchParams }: { searchParams: Search }) {
     await syncDesk(today);
     const actor = await resolveActor(viewer);
     if (!actor.money) return { locked: true as const };
-    const [revenue, expenses, companies] = await Promise.all([
+    const [revenue, expenses, companies, moves] = await Promise.all([
       listRevenue(month),
       listExpenses(month),
       listCompanies(today),
+      listLedgerMoves(month),
     ]);
-    return { locked: false as const, revenue, expenses, companies };
+    return { locked: false as const, revenue, expenses, companies, moves };
   });
   if (!result.viewer) return <Gate />;
   if (result.data.locked) return <MoneyLock />;
-  const { revenue, expenses, companies } = result.data;
+  const { revenue, expenses, companies, moves } = result.data;
   return (
     <div className="grid gap-8">
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -55,6 +56,8 @@ async function MonthPage({ searchParams }: { searchParams: Search }) {
       </div>
       <MonthLedger
         month={month}
+        today={today}
+        moves={moves}
         companies={companies.map((item) => ({ id: item.id, name: item.name }))}
         revenue={revenue.map((row) => ({
           id: row.id,

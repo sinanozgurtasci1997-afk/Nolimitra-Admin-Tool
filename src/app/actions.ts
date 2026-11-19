@@ -548,6 +548,86 @@ export async function saveRevenue(_prev: ActionState, form: FormData): Promise<A
   });
 }
 
+async function refreshRevenue(id: string) {
+  const moves = await sql<{ kind: string; amount: string }>(
+    "select kind, amount from ledger_moves where revenue_id = $1",
+    [id],
+  );
+  const invoiced = moves.filter((row) => row.kind === "invoice").reduce((sum, row) => sum + Number(row.amount), 0);
+  const collected = moves.filter((row) => row.kind === "collection").reduce((sum, row) => sum + Number(row.amount), 0);
+  const status = invoiced <= 0 ? "planned" : collected <= 0 ? "invoiced" : collected < invoiced ? "partial" : "collected";
+  await sql(
+    "update revenue_entries set invoiced_amount = $2, collected_amount = $3, status = $4 where id = $1",
+    [id, invoiced, collected, status],
+  );
+}
+
+export async function postInvoice(_prev: ActionState, form: FormData): Promise<ActionState> {
+  return run(async (viewer) => {
+    const denied = await requireMoney(viewer);
+    if (denied) return denied;
+    const id = readIdField(form, "revenue_id", true);
+    if (fail(id)) return { error: id.error, done: false };
+    const day = readDay(form, "entry_date", "Fatura tarihi", true);
+    if (fail(day)) return { error: day.error, done: false };
+    const amount = readMoney(form, "amount", "Fatura tutarı");
+    if (fail(amount) || amount <= 0) return { error: "Fatura tutarı gerekli.", done: false };
+    const reference = readOptional(form, "reference", 40);
+    const rows = await sql("select id from revenue_entries where id = $1", [id]);
+    if (!rows.length) return { error: "Satır bulunamadı.", done: false };
+    const existing = await sql("select id from ledger_moves where revenue_id = $1 and kind = 'invoice'", [id]);
+    if (existing.length) return { error: "Bu satırın faturası var.", done: false };
+    await sql(
+      "insert into ledger_moves (id, revenue_id, kind, amount, entry_date, reference, notes) values ($1,$2,'invoice',$3,$4,$5,'')",
+      [newId(), id, amount, day, reference],
+    );
+    await refreshRevenue(id);
+    return saved();
+  });
+}
+
+export async function postCollection(_prev: ActionState, form: FormData): Promise<ActionState> {
+  return run(async (viewer) => {
+    const denied = await requireMoney(viewer);
+    if (denied) return denied;
+    const id = readIdField(form, "revenue_id", true);
+    if (fail(id)) return { error: id.error, done: false };
+    const day = readDay(form, "entry_date", "Tahsilat tarihi", true);
+    if (fail(day)) return { error: day.error, done: false };
+    const amount = readMoney(form, "amount", "Tahsilat");
+    if (fail(amount) || amount <= 0) return { error: "Tahsilat tutarı gerekli.", done: false };
+    const invoice = await sql("select id from ledger_moves where revenue_id = $1 and kind = 'invoice'", [id]);
+    if (!invoice.length) return { error: "Önce fatura kesilir.", done: false };
+    await sql(
+      "insert into ledger_moves (id, revenue_id, kind, amount, entry_date, reference, notes) values ($1,$2,'collection',$3,$4,'',$5)",
+      [newId(), id, amount, day, readNotes(form)],
+    );
+    await refreshRevenue(id);
+    return saved();
+  });
+}
+
+export async function postPayment(_prev: ActionState, form: FormData): Promise<ActionState> {
+  return run(async (viewer) => {
+    const denied = await requireMoney(viewer);
+    if (denied) return denied;
+    const id = readIdField(form, "expense_id", true);
+    if (fail(id)) return { error: id.error, done: false };
+    const day = readDay(form, "entry_date", "Ödeme tarihi", true);
+    if (fail(day)) return { error: day.error, done: false };
+    const rows = await sql<{ amount: string }>("select amount from expenses where id = $1", [id]);
+    if (!rows.length) return { error: "Gider bulunamadı.", done: false };
+    const existing = await sql("select id from ledger_moves where expense_id = $1 and kind = 'payment'", [id]);
+    if (existing.length) return { error: "Ödeme kaydı var.", done: false };
+    await sql(
+      "insert into ledger_moves (id, expense_id, kind, amount, entry_date, reference, notes) values ($1,$2,'payment',$3,$4,'',$5)",
+      [newId(), id, rows[0].amount, day, readNotes(form)],
+    );
+    await sql("update expenses set status = 'paid' where id = $1", [id]);
+    return saved();
+  });
+}
+
 export async function openMonth(_prev: ActionState, form: FormData): Promise<ActionState> {
   return run(async (viewer) => {
     const denied = await requireMoney(viewer);
