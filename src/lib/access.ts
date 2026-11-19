@@ -1,5 +1,6 @@
 import "server-only";
 
+import { cache } from "react";
 import { sql } from "@/lib/db";
 import type { Viewer } from "@/lib/gate";
 
@@ -22,8 +23,7 @@ export function canSeeMoney(role: string | null): boolean {
   return role === "lead" || role === "finance";
 }
 
-export async function resolveActor(viewer: Viewer): Promise<Actor> {
-  const email = viewer.email.trim().toLowerCase();
+const actorFor = cache(async (email: string, name: string, subject: string): Promise<Actor> => {
   if (email) {
     const byEmail = await sql<PersonHit>(
       "select id, name, role from people where lower(email) = $1 and active = true limit 1",
@@ -37,10 +37,14 @@ export async function resolveActor(viewer: Viewer): Promise<Actor> {
      join people p on p.id = v.person_id
      where v.viewer_key = $1 and p.active = true
      limit 1`,
-    [viewerKey(viewer)],
+    [email ? `email:${email}` : `sub:${subject}`],
   );
   if (linked[0]) return actorFrom(linked[0]);
-  return { personId: null, name: viewer.name, role: null, money: false };
+  return { personId: null, name, role: null, money: false };
+});
+
+export async function resolveActor(viewer: Viewer): Promise<Actor> {
+  return actorFor(viewer.email.trim().toLowerCase(), viewer.name, viewer.subject);
 }
 
 function actorFrom(person: PersonHit): Actor {

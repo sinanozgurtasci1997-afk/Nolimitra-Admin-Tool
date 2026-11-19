@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Suspense } from "react";
 import { connection } from "next/server";
 import { Gate, PageFallback } from "@/components/bits";
@@ -11,6 +12,7 @@ import { withDesk } from "@/lib/gate";
 import { first } from "@/lib/format";
 import { addDays, formatDay, isDay, istanbulToday, weekStart } from "@/lib/dates";
 import { listPeople, listPlan } from "@/lib/queries";
+import { WarmHrefs } from "@/components/warm";
 
 export const instant = false;
 export const metadata = { title: "Plan" };
@@ -19,9 +21,12 @@ type Search = Promise<Record<string, string | string[] | undefined>>;
 
 export default function Page({ searchParams }: { searchParams: Search }) {
   return (
-    <Suspense fallback={<PageFallback title="Plan" />}>
-      <PlanPage searchParams={searchParams} />
-    </Suspense>
+    <div className="grid gap-6">
+      <h1 className="font-heading text-4xl tracking-tight">Haftalık plan</h1>
+      <Suspense fallback={<PageFallback title="Plan" head={false} />}>
+        <PlanPage searchParams={searchParams} />
+      </Suspense>
+    </div>
   );
 }
 
@@ -42,15 +47,15 @@ async function PlanPage({ searchParams }: { searchParams: Search }) {
   return (
     <div className="grid gap-6 lg:grid-cols-[280px_minmax(0,1fr)]">
       <aside className="rounded-2xl border bg-card p-4">
-        <h1 className="font-heading text-3xl tracking-tight">Haftalık plan</h1>
-        <p className="mt-1 text-sm text-muted-foreground">{formatDay(week)} haftası</p>
+        <p className="text-sm text-muted-foreground">{formatDay(week)} haftası</p>
+        <WarmHrefs hrefs={[`/plan?hafta=${addDays(week, -7)}`, `/plan?hafta=${addDays(week, 7)}`]} />
         <div className="mt-3 flex gap-2 text-sm">
-          <a className="underline" href={`/plan?hafta=${addDays(week, -7)}`}>
+          <Link className="underline" href={`/plan?hafta=${addDays(week, -7)}`}>
             Önceki
-          </a>
-          <a className="underline" href={`/plan?hafta=${addDays(week, 7)}`}>
+          </Link>
+          <Link className="underline" href={`/plan?hafta=${addDays(week, 7)}`}>
             Sonraki
-          </a>
+          </Link>
         </div>
         <div className="mt-4">
           <BoundForm action={savePlanItem} submitLabel="Madde ekle">

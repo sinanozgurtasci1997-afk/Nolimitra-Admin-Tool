@@ -15,9 +15,15 @@ type Search = Promise<Record<string, string | string[] | undefined>>;
 
 export default function Page({ searchParams }: { searchParams: Search }) {
   return (
-    <Suspense fallback={<PageFallback title="Aylık" />}>
-      <MonthPage searchParams={searchParams} />
-    </Suspense>
+    <div className="grid gap-8">
+      <div>
+        <h1 className="font-heading text-4xl tracking-tight">Aylık defter</h1>
+        <p className="mt-1 text-sm text-muted-foreground">Sözleşmeden satır, satırdan fatura ve tahsil.</p>
+      </div>
+      <Suspense fallback={<PageFallback title="Aylık" head={false} />}>
+        <MonthPage searchParams={searchParams} />
+      </Suspense>
+    </div>
   );
 }
 
@@ -44,15 +50,9 @@ async function MonthPage({ searchParams }: { searchParams: Search }) {
   const { revenue, expenses, companies, moves } = result.data;
   return (
     <div className="grid gap-8">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="font-heading text-4xl tracking-tight">Aylık defter</h1>
-          <p className="mt-1 text-sm text-muted-foreground">Sözleşmeden satır, satırdan fatura ve tahsil.</p>
-        </div>
-        <div className="flex flex-wrap items-end gap-3">
-          <MonthSwitch path="/aylik" month={month} />
-          <OpenMonth month={month} />
-        </div>
+      <div className="flex flex-wrap items-end justify-end gap-3">
+        <MonthSwitch path="/aylik" month={month} />
+        <OpenMonth month={month} />
       </div>
       <MonthLedger
         month={month}

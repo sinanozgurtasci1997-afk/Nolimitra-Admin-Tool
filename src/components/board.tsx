@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { startTransition, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { moveTask } from "@/app/actions";
@@ -34,7 +34,7 @@ export function Board({ tasks, today }: { tasks: BoardTask[]; today: string }) {
       if (result.error) setError(result.error);
       else {
         setError("");
-        router.refresh();
+        startTransition(() => router.refresh());
       }
     });
   }

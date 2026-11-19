@@ -27,9 +27,15 @@ type Search = Promise<Record<string, string | string[] | undefined>>;
 
 export default function Page({ searchParams }: { searchParams: Search }) {
   return (
-    <Suspense fallback={<PageFallback title="Özet" />}>
-      <Dashboard searchParams={searchParams} />
-    </Suspense>
+    <div className="grid gap-8">
+      <div>
+        <p className="text-[11px] uppercase tracking-[0.16em] text-muted-foreground">Ajans masası</p>
+        <h1 className="font-heading text-4xl tracking-tight">Özet</h1>
+      </div>
+      <Suspense fallback={<PageFallback title="Özet" head={false} />}>
+        <Dashboard searchParams={searchParams} />
+      </Suspense>
+    </div>
   );
 }
 
@@ -78,11 +84,7 @@ async function Dashboard({ searchParams }: { searchParams: Search }) {
 
   return (
     <div className="grid gap-8">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <p className="text-[11px] uppercase tracking-[0.16em] text-muted-foreground">Ajans masası</p>
-          <h1 className="font-heading text-4xl tracking-tight">Özet</h1>
-        </div>
+      <div className="flex justify-end">
         <MonthSwitch path="/" month={month} />
       </div>
       {money ? <SampleTools count={samples} /> : null}

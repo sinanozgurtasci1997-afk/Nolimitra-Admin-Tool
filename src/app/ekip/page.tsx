@@ -14,9 +14,20 @@ export const metadata = { title: "Ekip" };
 
 export default function Page() {
   return (
-    <Suspense fallback={<PageFallback title="Ekip" />}>
-      <TeamPage />
-    </Suspense>
+    <div className="grid gap-6">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="font-heading text-4xl tracking-tight">Ekip</h1>
+          <p className="mt-1 max-w-xl text-sm text-muted-foreground">
+            Kişi panosu, atanan ve atadığı işleri ayırır. E-postayı Cursor hesabıyla eşleştirirseniz özet sizi tanır.
+          </p>
+        </div>
+        <PersonDialog />
+      </div>
+      <Suspense fallback={<PageFallback title="Ekip" head={false} />}>
+        <TeamPage />
+      </Suspense>
+    </div>
   );
 }
 
@@ -31,15 +42,6 @@ async function TeamPage() {
   const { people, email } = result.data;
   return (
     <div className="grid gap-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="font-heading text-4xl tracking-tight">Ekip</h1>
-          <p className="mt-1 max-w-xl text-sm text-muted-foreground">
-            Kişi panosu, atanan ve atadığı işleri ayırır. E-postayı Cursor hesabıyla eşleştirirseniz özet sizi tanır.
-          </p>
-        </div>
-        <PersonDialog />
-      </div>
       <div className="grid gap-3 sm:grid-cols-2">
         {people.map((person) => {
           const mine = email && person.email.toLowerCase() === email.toLowerCase();

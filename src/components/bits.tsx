@@ -1,13 +1,14 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
+import { WarmHrefs } from "@/components/warm";
 import { contractPhase, formatDay, formatMonth, shiftMonth } from "@/lib/dates";
 import { formatMoney, hrefWith, safeHttpUrl } from "@/lib/format";
 import { PHASE_LABEL, SERVICE_LABEL, type Service } from "@/lib/labels";
 
-export function PageFallback({ title }: { title: string }) {
+export function PageFallback({ title, head = true }: { title: string; head?: boolean }) {
   return (
     <div className="grid gap-4" aria-busy="true">
-      <div className="h-8 w-40 rounded-lg bg-muted" />
+      {head ? <div className="h-8 w-40 rounded-lg bg-muted" /> : null}
       <p className="text-sm text-muted-foreground">{title} hazırlanıyor…</p>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {Array.from({ length: 4 }).map((_, index) => (
@@ -86,17 +87,20 @@ export function MonthSwitch({
   keep?: Record<string, string>;
 }) {
   const current = { ay: month, ...(keep ?? {}) };
+  const previous = hrefWith(path, current, { ay: shiftMonth(month, -1) });
+  const next = hrefWith(path, current, { ay: shiftMonth(month, 1) });
   return (
     <div className="flex items-center gap-2">
+      <WarmHrefs hrefs={[previous, next]} />
       <Link
-        href={hrefWith(path, current, { ay: shiftMonth(month, -1) })}
+        href={previous}
         className="rounded-lg border bg-card px-3 py-1.5 text-sm hover:bg-muted"
       >
         Önceki
       </Link>
       <p className="min-w-32 text-center font-heading text-2xl tracking-tight">{formatMonth(month)}</p>
       <Link
-        href={hrefWith(path, current, { ay: shiftMonth(month, 1) })}
+        href={next}
         className="rounded-lg border bg-card px-3 py-1.5 text-sm hover:bg-muted"
       >
         Sonraki

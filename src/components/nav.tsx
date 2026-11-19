@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { warmHref } from "@/components/warm";
 import { cn } from "@/lib/utils";
 
 const main = [
@@ -36,6 +37,8 @@ export function SideNav() {
           <Link
             key={item.href}
             href={item.href}
+            onMouseEnter={() => warmHref(item.href, true)}
+            onFocus={() => warmHref(item.href, true)}
             className={cn(
               "shrink-0 rounded-lg px-3 py-2 text-sm",
               active(path, item.href) ? "bg-white/15 text-white" : "text-paper/75 hover:bg-white/10 hover:text-paper",

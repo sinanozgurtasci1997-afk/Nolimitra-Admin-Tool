@@ -1,8 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition } from "react";
+import { startTransition, useEffect, useRef, useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { linkProject, removeProjectMember, saveInvite, setMemberRole, unlinkProject } from "@/app/actions";
+import { warmHref } from "@/components/warm";
 
 const ROLES = [
   { id: "admin", name: "Yönetici" },
@@ -71,7 +73,7 @@ export function BoardTitle({
       if (result.error) setError(result.error);
       else {
         if (action === "invite") setEmail("");
-        router.refresh();
+        startTransition(() => router.refresh());
       }
     });
   }
@@ -188,9 +190,13 @@ export function BoardTitle({
               <ul className="grid gap-1">
                 {links.map((link) => (
                   <li key={link.id} className="flex items-center justify-between gap-2 text-sm">
-                    <a href={`/projeler/${link.id}`} className="truncate hover:underline">
+                    <Link
+                      href={`/projeler/${link.id}`}
+                      className="truncate hover:underline"
+                      onMouseEnter={() => warmHref(`/projeler/${link.id}`, true)}
+                    >
                       {link.name}
-                    </a>
+                    </Link>
                     {writer ? (
                       <form action={run}>
                         <input type="hidden" name="action" value="unlink" />

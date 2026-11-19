@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useRef, useState, useTransition, type ReactNode } from "react";
+import { startTransition, useActionState, useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
@@ -73,8 +73,10 @@ export function BoundForm({
     if (!wasPending.current || !state.done) return;
     wasPending.current = false;
     onDone?.();
-    if (state.go) router.push(state.go);
-    else if (state.refresh !== false) router.refresh();
+    startTransition(() => {
+      if (state.go) router.push(state.go);
+      else if (state.refresh !== false) router.refresh();
+    });
   }, [onDone, pending, router, state]);
 
   return (
@@ -1295,7 +1297,7 @@ function SampleLoad() {
           start(async () => {
             const result = await loadSample();
             if (result.error) setError(result.error);
-            else router.refresh();
+            else startTransition(() => router.refresh());
           })
         }
       >
@@ -1333,7 +1335,7 @@ export function SyncLive({ period }: { period: string }) {
             if (result.error) setError(result.error);
             else {
               setError("");
-              router.refresh();
+              startTransition(() => router.refresh());
             }
           })
         }

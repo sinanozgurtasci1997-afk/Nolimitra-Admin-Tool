@@ -22,9 +22,15 @@ const KIND: Record<CalendarMark["kind"], string> = {
 
 export default function Page({ searchParams }: { searchParams: Search }) {
   return (
-    <Suspense fallback={<PageFallback title="Takvim" />}>
-      <CalendarPage searchParams={searchParams} />
-    </Suspense>
+    <div className="grid gap-5">
+      <div>
+        <h1 className="font-heading text-4xl tracking-tight">Takvim</h1>
+        <p className="text-sm text-muted-foreground">Kartlar, fatura günleri, yenilemeler ve plan.</p>
+      </div>
+      <Suspense fallback={<PageFallback title="Takvim" head={false} />}>
+        <CalendarPage searchParams={searchParams} />
+      </Suspense>
+    </div>
   );
 }
 
@@ -52,11 +58,7 @@ async function CalendarPage({ searchParams }: { searchParams: Search }) {
   const cells = [...Array.from({ length: offset }, () => ""), ...Array.from({ length: count }, (_, index) => `${month}-${String(index + 1).padStart(2, "0")}`)];
   return (
     <div className="grid gap-5">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="font-heading text-4xl tracking-tight">Takvim</h1>
-          <p className="text-sm text-muted-foreground">Kartlar, fatura günleri, yenilemeler ve plan.</p>
-        </div>
+      <div className="flex justify-end">
         <MonthSwitch path="/takvim" month={month} />
       </div>
       <div className="grid grid-cols-7 gap-1 text-center text-[11px] uppercase tracking-[0.14em] text-muted-foreground">

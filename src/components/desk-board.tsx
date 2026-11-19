@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { startTransition, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { moveTask } from "@/app/actions";
 import { addCheck, addComment, addMember, quickAddTask, saveWorkRecord, toggleCheck } from "@/app/actions";
@@ -85,7 +85,7 @@ export function DeskBoard({
       if (result.error) setError(result.error);
       else {
         setError("");
-        router.refresh();
+        startTransition(() => router.refresh());
       }
     });
   }

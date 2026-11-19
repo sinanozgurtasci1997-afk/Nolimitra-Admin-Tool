@@ -384,18 +384,16 @@ export async function forecast(period: string, companyId = ""): Promise<MoneyBuc
 }
 
 export async function outlookMonths(start: string, count: number, companyId = ""): Promise<MonthOutlook[]> {
-  const months: MonthOutlook[] = [];
-  let period = start;
-  for (let index = 0; index < count; index += 1) {
-    const rows = (await forecast(period, companyId)).filter((row) => row.currency === "TRY");
-    months.push({
+  const periods = Array.from({ length: count }, (_, index) => shiftMonth(start, index));
+  const forecasts = await Promise.all(periods.map((period) => forecast(period, companyId)));
+  return periods.map((period, index) => {
+    const rows = forecasts[index].filter((row) => row.currency === "TRY");
+    return {
       period,
       total: rows.reduce((sum, row) => sum + row.amount, 0),
       lines: rows.map((row) => ({ service: row.service, amount: row.amount })),
-    });
-    period = shiftMonth(period, 1);
-  }
-  return months;
+    };
+  });
 }
 
 export async function listRevenue(period: string): Promise<RevenueRow[]> {
@@ -1110,16 +1108,28 @@ export async function listDayCards(day: string, access: Access): Promise<DayCard
   });
 }
 
+let deskTicket = 0;
+let deskDone = -1;
+let deskMonth = "";
+
+export function dirtyDesk() {
+  deskTicket += 1;
+}
+
 export async function syncDesk(today: string) {
   const month = today.slice(0, 7);
-  for (let index = 0; index < 3; index += 1) {
-    await ensureMonth(shiftMonth(month, index));
-  }
-  const rules = await sql<Row>("select * from recurring_rules");
+  const ticket = deskTicket;
+  if (deskDone === ticket && deskMonth === month) return;
+  await Promise.all([0, 1, 2].map((index) => ensureMonth(shiftMonth(month, index))));
+  const rules = await sql<Row>(
+    `select r.* from recurring_rules r
+     where not exists (
+       select 1 from recurring_runs x where x.rule_id = r.id and x.period = $1
+     )`,
+    [month],
+  );
   for (const rule of rules) {
     const ruleId = str(rule, "id");
-    const existing = await sql("select rule_id from recurring_runs where rule_id = $1 and period = $2", [ruleId, month]);
-    if (existing.length) continue;
     const day = String(num(rule, "day_of_month") || 1).padStart(2, "0");
     const taskId = newId();
     const assignee = str(rule, "assignee_id");
@@ -1145,6 +1155,10 @@ export async function syncDesk(today: string) {
       );
     }
     await sql("insert into recurring_runs (rule_id, period, task_id) values ($1, $2, $3)", [ruleId, month, taskId]);
+  }
+  if (deskTicket === ticket) {
+    deskDone = ticket;
+    deskMonth = month;
   }
 }
 
@@ -1349,7 +1363,8 @@ export type CalendarMark = {
 export async function calendarMarks(period: string, today: string, access: Access): Promise<CalendarMark[]> {
   const { start, end } = monthBounds(period);
   const marks: CalendarMark[] = [];
-  const tasks = await sql<Row>(
+  const [tasks, renewals, contracts, plans] = await Promise.all([
+    sql<Row>(
     `select t.id, t.title, t.due_date as day, p.id as project_id
      from tasks t
      join project_lists pl on pl.id = t.list_id
@@ -1367,7 +1382,14 @@ export async function calendarMarks(period: string, today: string, access: Acces
      order by 3
      limit 200`,
     [start, access.role ?? "", access.personId ?? "", end],
-  );
+    ),
+    sql<Row>(
+      "select id, label, renews_on, company_id from credentials where coalesce(renews_on, '') >= $1 and renews_on <= $2",
+      [start, end],
+    ),
+    listContracts(today),
+    sql<Row>("select id, title, day from plan_items where day >= $1 and day <= $2", [start, end]),
+  ]);
   for (const row of tasks) {
     marks.push({
       day: str(row, "day"),
@@ -1376,10 +1398,6 @@ export async function calendarMarks(period: string, today: string, access: Acces
       href: cardHref(str(row, "id"), str(row, "project_id")),
     });
   }
-  const renewals = await sql<Row>(
-    "select id, label, renews_on, company_id from credentials where coalesce(renews_on, '') >= $1 and renews_on <= $2",
-    [start, end],
-  );
   for (const row of renewals) {
     marks.push({
       day: str(row, "renews_on"),
@@ -1388,7 +1406,6 @@ export async function calendarMarks(period: string, today: string, access: Acces
       href: `/firmalar/${str(row, "company_id")}`,
     });
   }
-  const contracts = await listContracts(today);
   for (const contract of contracts) {
     if (contract.status !== "active") continue;
     if (contract.endDate < start || contract.startDate > end) continue;
@@ -1400,10 +1417,6 @@ export async function calendarMarks(period: string, today: string, access: Acces
       href: `/sozlesmeler/${contract.id}`,
     });
   }
-  const plans = await sql<Row>(
-    "select id, title, day from plan_items where day >= $1 and day <= $2",
-    [start, end],
-  );
   for (const row of plans) {
     marks.push({ day: str(row, "day"), kind: "plan", title: str(row, "title"), href: "/plan" });
   }

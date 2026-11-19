@@ -17,9 +17,18 @@ type Search = Promise<Record<string, string | string[] | undefined>>;
 
 export default function Page({ searchParams }: { searchParams: Search }) {
   return (
-    <Suspense fallback={<PageFallback title="Firmalar" />}>
-      <CompaniesPage searchParams={searchParams} />
-    </Suspense>
+    <div className="grid gap-6">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="font-heading text-4xl tracking-tight">Firmalar</h1>
+          <p className="mt-1 text-sm text-muted-foreground">Her firmanın markaları, sözleşmesi ve panelleri bir yerde.</p>
+        </div>
+        <CompanyDialog />
+      </div>
+      <Suspense fallback={<PageFallback title="Firmalar" head={false} />}>
+        <CompaniesPage searchParams={searchParams} />
+      </Suspense>
+    </div>
   );
 }
 
@@ -36,13 +45,6 @@ async function CompaniesPage({ searchParams }: { searchParams: Search }) {
   const { companies, money } = result.data;
   return (
     <div className="grid gap-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="font-heading text-4xl tracking-tight">Firmalar</h1>
-          <p className="mt-1 text-sm text-muted-foreground">Her firmanın markaları, sözleşmesi ve panelleri bir yerde.</p>
-        </div>
-        <CompanyDialog />
-      </div>
       <form className="flex gap-2">
         <input
           name="q"

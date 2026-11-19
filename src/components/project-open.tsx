@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useRef, useState } from "react";
+import { startTransition, useActionState, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createProject } from "@/app/actions";
 import { Field, Select } from "@/components/fields";
@@ -34,7 +34,8 @@ export function ProjectOpen({
     }
     if (!went.current || !state.done || !state.go) return;
     went.current = false;
-    router.push(state.go);
+    const next = state.go;
+    startTransition(() => router.push(next));
   }, [pending, router, state.done, state.go]);
 
   if (!open) {

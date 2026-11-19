@@ -31,7 +31,7 @@ import {
 } from "@/lib/labels";
 import { addMonths, isPeriod, istanbulToday } from "@/lib/dates";
 import { formatMoney } from "@/lib/format";
-import { ensureMonth } from "@/lib/queries";
+import { dirtyDesk, ensureMonth } from "@/lib/queries";
 import {
   fail,
   isId,
@@ -287,6 +287,7 @@ export async function saveContract(_prev: ActionState, form: FormData): Promise<
           changes.join(" "),
         ]);
       }
+      dirtyDesk();
       return saved();
     }
     const id = newId();
@@ -296,6 +297,7 @@ export async function saveContract(_prev: ActionState, form: FormData): Promise<
       ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,false)`,
       [id, companyId, brandId || null, service, title, start, end, fee, currency, billingDay, status, autoRenew, notes],
     );
+    dirtyDesk();
     return saved(`/sozlesmeler/${id}`);
   });
 }
@@ -339,6 +341,7 @@ export async function renewContract(_prev: ActionState, form: FormData): Promise
       viewer.kind === "key" ? `Anahtar ${viewer.name}` : viewer.name,
       `${months} ay uzatıldı. Yeni bitiş ${end}. Aylık ücret ${formatMoney(fee, rows[0].currency)}.`,
     ]);
+    dirtyDesk();
     return saved();
   });
 }

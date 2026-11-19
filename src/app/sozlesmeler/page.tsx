@@ -17,9 +17,15 @@ type Search = Promise<Record<string, string | string[] | undefined>>;
 
 export default function Page({ searchParams }: { searchParams: Search }) {
   return (
-    <Suspense fallback={<PageFallback title="Sözleşmeler" />}>
-      <ContractsPage searchParams={searchParams} />
-    </Suspense>
+    <div className="grid gap-6">
+      <div>
+        <h1 className="font-heading text-4xl tracking-tight">Sözleşmeler</h1>
+        <p className="mt-1 text-sm text-muted-foreground">Yürürlükteki aylıklar ve bitiş sırası.</p>
+      </div>
+      <Suspense fallback={<PageFallback title="Sözleşmeler" head={false} />}>
+        <ContractsPage searchParams={searchParams} />
+      </Suspense>
+    </div>
   );
 }
 
@@ -48,8 +54,7 @@ async function ContractsPage({ searchParams }: { searchParams: Search }) {
     <div className="grid gap-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="font-heading text-4xl tracking-tight">Sözleşmeler</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
+          <p className="text-sm text-muted-foreground">
             Yürürlükteki TRY toplamı {formatMoney(activeTry)}. Bitişler yakından uzağa.
           </p>
         </div>
