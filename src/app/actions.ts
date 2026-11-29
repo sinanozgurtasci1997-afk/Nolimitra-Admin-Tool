@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import type { ActionState } from "@/lib/action-state";
 import { bindActor, resolveActor } from "@/lib/access";
-import { boardRole, isBoardRole, type BoardRole } from "@/lib/board-access";
+import { boardRole, isBoardRole, isWorkspaceRole, type BoardRole } from "@/lib/board-access";
 import { extractItems } from "@/lib/marks";
 import { actorName, withDesk, type Viewer } from "@/lib/gate";
 import { sql } from "@/lib/db";
@@ -91,6 +91,19 @@ async function projectOfCheck(itemId: string): Promise<string> {
 
 async function fulfillInvites(personId: string, email: string) {
   if (!email) return;
+  const spaces = await sql<{ id: string; workspace_id: string; role: string }>(
+    "select id, workspace_id, role from workspace_invites where lower(email) = lower($1) and status = 'pending'",
+    [email],
+  );
+  for (const invite of spaces) {
+    if (!isWorkspaceRole(invite.role)) continue;
+    await sql(
+      `insert into workspace_members (workspace_id, person_id, role) values ($1,$2,$3)
+       on conflict (workspace_id, person_id) do nothing`,
+      [invite.workspace_id, personId, invite.role],
+    );
+    await sql("update workspace_invites set status = 'joined' where id = $1", [invite.id]);
+  }
   const invites = await sql<{ id: string; project_id: string; role: string }>(
     "select id, project_id, role from project_invites where lower(email) = lower($1) and status = 'pending'",
     [email],
@@ -1141,11 +1154,36 @@ async function insertDefaultLists(projectId: string) {
   }
 }
 
-export async function createProject(_prev: ActionState, form: FormData): Promise<ActionState> {
+const WS_ROLES = ["admin", "member", "guest"] as const;
+const VISIBILITY = ["private", "workspace"] as const;
+
+async function poolRole(workspaceId: string, personId: string): Promise<string> {
+  const rows = await sql<{ role: string }>(
+    "select role from workspace_members where workspace_id = $1 and person_id = $2",
+    [workspaceId, personId],
+  );
+  return rows[0]?.role ?? "";
+}
+
+async function allowWorkspace(
+  viewer: Viewer,
+  workspaceId: string,
+  need: "admin" | "open",
+): Promise<ActionState | null> {
+  const actor = await resolveActor(viewer);
+  if (!actor.personId || !workspaceId) return { error: "Bu çalışma alanı sana açık değil.", done: false };
+  const role = await poolRole(workspaceId, actor.personId);
+  if (!role) return { error: "Bu çalışma alanı sana açık değil.", done: false };
+  if (need === "admin" && role !== "admin") return { error: "Bunu yalnız yönetici yapar.", done: false };
+  if (need === "open" && role === "guest") return { error: "Okuyucu pano açamaz.", done: false };
+  return null;
+}
+
+export async function createWorkspace(_prev: ActionState, form: FormData): Promise<ActionState> {
   return run(async (viewer) => {
     const actor = await resolveActor(viewer);
-    if (!actor.personId) return { error: "Pano açmak için ekip kaydın olmalı.", done: false };
-    const name = readRequired(form, "name", 120, "Proje adı");
+    if (!actor.personId) return { error: "Çalışma alanı açmak için ekip kaydın olmalı.", done: false };
+    const name = readRequired(form, "name", 120, "Ad");
     if (fail(name)) return { error: name.error, done: false };
     const description = cleanMultiline(String(form.get("description") ?? ""), 400);
     let companyId = readIdField(form, "company_id", false);
@@ -1160,17 +1198,206 @@ export async function createProject(_prev: ActionState, form: FormData): Promise
       companyId = companyId || brands[0].company_id;
     }
     const id = newId();
-    await sql("insert into projects (id, name, description, company_id, brand_id, is_sample) values ($1,$2,$3,$4,$5,false)", [
-      id,
-      name,
-      description,
-      companyId || null,
-      brandId || null,
-    ]);
+    await sql(
+      "insert into workspaces (id, name, description, company_id, brand_id, is_sample) values ($1,$2,$3,$4,$5,false)",
+      [id, name, description, companyId || null, brandId || null],
+    );
+    await sql(
+      "insert into workspace_members (workspace_id, person_id, role) values ($1,$2,'admin')",
+      [id, actor.personId],
+    );
+    for (const personId of form.getAll("member").map(String)) {
+      if (!isId(personId) || personId === actor.personId) continue;
+      if (!(await exists("people", personId))) continue;
+      const picked = String(form.get(`role_${personId}`) ?? "member");
+      const role = isWorkspaceRole(picked) ? picked : "member";
+      await sql(
+        "insert into workspace_members (workspace_id, person_id, role) values ($1,$2,$3) on conflict do nothing",
+        [id, personId, role],
+      );
+    }
+    const email = emailOf(form);
+    if (fail(email)) return { error: email.error, done: false };
+    if (email) {
+      const picked = String(form.get("invite_role") ?? "member");
+      const role = isWorkspaceRole(picked) ? picked : "member";
+      const known = await sql<{ id: string }>("select id from people where lower(email) = lower($1) and active = true limit 1", [email]);
+      if (known[0] && known[0].id !== actor.personId) {
+        await sql(
+          "insert into workspace_members (workspace_id, person_id, role) values ($1,$2,$3) on conflict do nothing",
+          [id, known[0].id, role],
+        );
+      } else if (!known[0]) {
+        await sql(
+          "insert into workspace_invites (id, workspace_id, email, role, status) values ($1,$2,$3,$4,'pending')",
+          [newId(), id, email, role],
+        );
+      }
+    }
+    revalidatePath("/projeler");
+    return { error: "", done: true, go: `/calisma/${id}` };
+  });
+}
+
+export async function createProject(_prev: ActionState, form: FormData): Promise<ActionState> {
+  return run(async (viewer) => {
+    const actor = await resolveActor(viewer);
+    if (!actor.personId) return { error: "Pano açmak için ekip kaydın olmalı.", done: false };
+    const workspaceId = readIdField(form, "workspace_id", true);
+    if (fail(workspaceId)) return { error: workspaceId.error, done: false };
+    const denied = await allowWorkspace(viewer, workspaceId, "open");
+    if (denied) return denied;
+    const name = readRequired(form, "name", 120, "Pano adı");
+    if (fail(name)) return { error: name.error, done: false };
+    const description = cleanMultiline(String(form.get("description") ?? ""), 400);
+    const visibility = readChoice(form, "visibility", VISIBILITY, "Görünürlük");
+    if (fail(visibility) || !visibility) return { error: "Görünürlük geçersiz.", done: false };
+    const spaces = await sql<{ company_id: string | null; brand_id: string | null }>(
+      "select company_id, brand_id from workspaces where id = $1",
+      [workspaceId],
+    );
+    if (!spaces[0]) return { error: "Çalışma alanı bulunamadı.", done: false };
+    const id = newId();
+    await sql(
+      `insert into projects (id, name, description, company_id, brand_id, workspace_id, visibility, is_sample)
+       values ($1,$2,$3,$4,$5,$6,$7,false)`,
+      [id, name, description, spaces[0].company_id, spaces[0].brand_id, workspaceId, visibility],
+    );
     await insertDefaultLists(id);
     await sql("insert into project_members (project_id, person_id, role) values ($1,$2,'admin')", [id, actor.personId]);
+    for (const personId of form.getAll("member").map(String)) {
+      if (!isId(personId) || personId === actor.personId) continue;
+      const seat = await poolRole(workspaceId, personId);
+      if (!seat) continue;
+      const picked = String(form.get(`role_${personId}`) ?? (seat === "guest" ? "read" : "edit"));
+      const role = isBoardRole(picked) ? picked : "edit";
+      if (seat === "guest" && role !== "read") continue;
+      await sql(
+        "insert into project_members (project_id, person_id, role) values ($1,$2,$3) on conflict do nothing",
+        [id, personId, seat === "guest" ? "read" : role],
+      );
+    }
     revalidatePath("/projeler");
+    revalidatePath(`/calisma/${workspaceId}`);
     return { error: "", done: true, go: `/projeler/${id}` };
+  });
+}
+
+export async function setBoardVisibility(form: FormData): Promise<ActionState> {
+  return run(async (viewer) => {
+    const projectId = readIdField(form, "project_id", true);
+    if (fail(projectId)) return { error: projectId.error, done: false };
+    const denied = await allow(viewer, projectId, "admin");
+    if (denied) return denied;
+    const visibility = readChoice(form, "visibility", VISIBILITY, "Görünürlük");
+    if (fail(visibility) || !visibility) return { error: "Görünürlük geçersiz.", done: false };
+    await sql("update projects set visibility = $2 where id = $1", [projectId, visibility]);
+    return saved();
+  });
+}
+
+export async function addWorkspaceMember(form: FormData): Promise<ActionState> {
+  return run(async (viewer) => {
+    const workspaceId = readIdField(form, "workspace_id", true);
+    const personId = readIdField(form, "person_id", true);
+    if (fail(workspaceId) || fail(personId)) return { error: "Kişi seçilmedi.", done: false };
+    const denied = await allowWorkspace(viewer, workspaceId, "admin");
+    if (denied) return denied;
+    if (!(await exists("people", personId))) return { error: "Kişi bulunamadı.", done: false };
+    const role = readChoice(form, "role", WS_ROLES, "Rol");
+    if (fail(role) || !role) return { error: "Rol geçersiz.", done: false };
+    await sql(
+      `insert into workspace_members (workspace_id, person_id, role) values ($1,$2,$3)
+       on conflict (workspace_id, person_id) do update set role = excluded.role`,
+      [workspaceId, personId, role],
+    );
+    revalidatePath(`/calisma/${workspaceId}`);
+    return saved();
+  });
+}
+
+export async function setWorkspaceRole(form: FormData): Promise<ActionState> {
+  return run(async (viewer) => {
+    const workspaceId = readIdField(form, "workspace_id", true);
+    const personId = readIdField(form, "person_id", true);
+    if (fail(workspaceId) || fail(personId)) return { error: "Kayıt bulunamadı.", done: false };
+    const denied = await allowWorkspace(viewer, workspaceId, "admin");
+    if (denied) return denied;
+    const role = readChoice(form, "role", WS_ROLES, "Rol");
+    if (fail(role) || !role) return { error: "Rol geçersiz.", done: false };
+    const actor = await resolveActor(viewer);
+    if (actor.personId === personId && role !== "admin") {
+      const admins = await sql("select person_id from workspace_members where workspace_id = $1 and role = 'admin'", [workspaceId]);
+      if (admins.length < 2) return { error: "Son yönetici rolünü bırakamaz.", done: false };
+    }
+    const updated = await sql(
+      "update workspace_members set role = $3 where workspace_id = $1 and person_id = $2 returning person_id",
+      [workspaceId, personId, role],
+    );
+    if (!updated.length) return { error: "Üye bulunamadı.", done: false };
+    revalidatePath(`/calisma/${workspaceId}`);
+    return saved();
+  });
+}
+
+export async function removeWorkspaceMember(form: FormData): Promise<ActionState> {
+  return run(async (viewer) => {
+    const workspaceId = readIdField(form, "workspace_id", true);
+    const personId = readIdField(form, "person_id", true);
+    if (fail(workspaceId) || fail(personId)) return { error: "Kayıt bulunamadı.", done: false };
+    const denied = await allowWorkspace(viewer, workspaceId, "admin");
+    if (denied) return denied;
+    const actor = await resolveActor(viewer);
+    if (actor.personId === personId) return { error: "Kendini havuzdan çıkaramazsın.", done: false };
+    const seat = await poolRole(workspaceId, personId);
+    if (seat === "admin") {
+      const admins = await sql("select person_id from workspace_members where workspace_id = $1 and role = 'admin'", [workspaceId]);
+      if (admins.length < 2) return { error: "Son yönetici kalır.", done: false };
+    }
+    await sql("delete from workspace_members where workspace_id = $1 and person_id = $2", [workspaceId, personId]);
+    await sql(
+      `delete from project_members pm
+       using projects p
+       where pm.project_id = p.id and p.workspace_id = $1 and pm.person_id = $2`,
+      [workspaceId, personId],
+    );
+    revalidatePath(`/calisma/${workspaceId}`);
+    return saved();
+  });
+}
+
+export async function saveWorkspaceInvite(form: FormData): Promise<ActionState> {
+  return run(async (viewer) => {
+    const workspaceId = readIdField(form, "workspace_id", true);
+    if (fail(workspaceId)) return { error: workspaceId.error, done: false };
+    const denied = await allowWorkspace(viewer, workspaceId, "admin");
+    if (denied) return denied;
+    const email = emailOf(form);
+    if (fail(email) || !email) return { error: "E-posta gerekli.", done: false };
+    const role = readChoice(form, "role", WS_ROLES, "Rol");
+    if (fail(role) || !role) return { error: "Rol geçersiz.", done: false };
+    const known = await sql<{ id: string }>("select id from people where lower(email) = lower($1) and active = true limit 1", [email]);
+    if (known[0]) {
+      await sql(
+        `insert into workspace_members (workspace_id, person_id, role) values ($1,$2,$3)
+         on conflict (workspace_id, person_id) do update set role = excluded.role`,
+        [workspaceId, known[0].id, role],
+      );
+      await sql(
+        `insert into workspace_invites (id, workspace_id, email, role, status) values ($1,$2,$3,$4,'joined')
+         on conflict (workspace_id, email) do update set role = excluded.role, status = 'joined'`,
+        [newId(), workspaceId, email, role],
+      );
+      revalidatePath(`/calisma/${workspaceId}`);
+      return saved();
+    }
+    await sql(
+      `insert into workspace_invites (id, workspace_id, email, role, status) values ($1,$2,$3,$4,'pending')
+       on conflict (workspace_id, email) do update set role = excluded.role, status = 'pending'`,
+      [newId(), workspaceId, email, role],
+    );
+    revalidatePath(`/calisma/${workspaceId}`);
+    return saved();
   });
 }
 
@@ -1629,12 +1856,17 @@ export async function addProjectMember(form: FormData): Promise<ActionState> {
     if (fail(personId)) return { error: personId.error, done: false };
     const denied = await allow(viewer, projectId, "admin");
     if (denied) return denied;
-    const projects = await sql("select id from projects where id = $1", [projectId]);
-    if (!projects.length) return { error: "Proje bulunamadı.", done: false };
+    const projects = await sql<{ workspace_id: string | null }>("select workspace_id from projects where id = $1", [projectId]);
+    if (!projects[0]) return { error: "Pano bulunamadı.", done: false };
     if (!(await exists("people", personId))) return { error: "Kişi bulunamadı.", done: false };
+    const seat = projects[0].workspace_id ? await poolRole(projects[0].workspace_id, personId) : "member";
+    if (projects[0].workspace_id && !seat) return { error: "Bu kişi çalışma alanı havuzunda değil.", done: false };
+    const picked = String(form.get("role") ?? (seat === "guest" ? "read" : "edit"));
+    const role = isBoardRole(picked) ? picked : "edit";
+    if (seat === "guest" && role !== "read") return { error: "Okuyucu panoda yalnız okuma alır.", done: false };
     await sql(
-      "insert into project_members (project_id, person_id, role) values ($1,$2,'edit') on conflict (project_id, person_id) do nothing",
-      [projectId, personId],
+      "insert into project_members (project_id, person_id, role) values ($1,$2,$3) on conflict (project_id, person_id) do update set role = excluded.role",
+      [projectId, personId, seat === "guest" ? "read" : role],
     );
     return finish(form);
   });
@@ -1691,6 +1923,16 @@ export async function setMemberRole(form: FormData): Promise<ActionState> {
     if (denied) return denied;
     const role = readChoice(form, "role", BOARD_ROLES, "Rol");
     if (fail(role) || !role) return { error: "Rol geçersiz.", done: false };
+    const seat = await sql<{ workspace_id: string | null; role: string | null }>(
+      `select p.workspace_id, wm.role
+       from projects p
+       left join workspace_members wm on wm.workspace_id = p.workspace_id and wm.person_id = $2
+       where p.id = $1`,
+      [projectId, personId],
+    );
+    if (seat[0]?.workspace_id && seat[0].role === "guest" && role !== "read") {
+      return { error: "Okuyucu panoda yalnız okuma alır.", done: false };
+    }
     const actor = await resolveActor(viewer);
     if (actor.personId === personId && role !== "admin") {
       const admins = await sql("select person_id from project_members where project_id = $1 and role = 'admin'", [projectId]);
@@ -1729,12 +1971,17 @@ export async function saveInvite(form: FormData): Promise<ActionState> {
     if (fail(email) || !email) return { error: "E-posta gerekli.", done: false };
     const role = readChoice(form, "role", BOARD_ROLES, "Rol");
     if (fail(role) || !role) return { error: "Rol geçersiz.", done: false };
+    const space = await sql<{ workspace_id: string | null }>("select workspace_id from projects where id = $1", [projectId]);
+    const workspaceId = space[0]?.workspace_id ?? "";
     const people = await sql<{ id: string }>("select id from people where lower(email) = lower($1) and active = true limit 1", [email]);
     if (people[0]) {
+      const seat = workspaceId ? await poolRole(workspaceId, people[0].id) : "member";
+      if (workspaceId && !seat) return { error: "Bu kişi havuzda değil. Önce çalışma alanına al.", done: false };
+      if (seat === "guest" && role !== "read") return { error: "Okuyucu panoda yalnız okuma alır.", done: false };
       await sql(
         `insert into project_members (project_id, person_id, role) values ($1,$2,$3)
          on conflict (project_id, person_id) do update set role = excluded.role`,
-        [projectId, people[0].id, role],
+        [projectId, people[0].id, seat === "guest" ? "read" : role],
       );
       await sql(
         `insert into project_invites (id, project_id, email, role, status) values ($1,$2,$3,$4,'joined')
@@ -1742,6 +1989,14 @@ export async function saveInvite(form: FormData): Promise<ActionState> {
         [newId(), projectId, email, role],
       );
       return saved();
+    }
+    if (workspaceId) {
+      const wsRole = role === "read" ? "guest" : "member";
+      await sql(
+        `insert into workspace_invites (id, workspace_id, email, role, status) values ($1,$2,$3,$4,'pending')
+         on conflict (workspace_id, email) do update set role = excluded.role, status = 'pending'`,
+        [newId(), workspaceId, email, wsRole],
+      );
     }
     await sql(
       `insert into project_invites (id, project_id, email, role, status) values ($1,$2,$3,$4,'pending')

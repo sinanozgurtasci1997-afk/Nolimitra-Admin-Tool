@@ -1,13 +1,13 @@
 import Link from "next/link";
-import { Suspense, type ReactNode } from "react";
+import { Suspense } from "react";
 import { connection } from "next/server";
-import { ProjectOpen } from "@/components/project-open";
+import { ProjectOpen, WorkspaceOpen } from "@/components/project-open";
 import { Gate } from "@/components/bits";
 import { resolveActor } from "@/lib/access";
 import { withDesk } from "@/lib/gate";
 import { first } from "@/lib/format";
 import { istanbulToday } from "@/lib/dates";
-import { listBrands, listCompanies, listMyCards, listProjects } from "@/lib/queries";
+import { listBrands, listCompanies, listMyCards, listPeople, listProjects, listWorkspaces } from "@/lib/queries";
 
 export const instant = false;
 export const metadata = { title: "Projeler" };
@@ -33,32 +33,44 @@ async function ProjectsPage({ searchParams }: { searchParams: Search }) {
     const today = istanbulToday();
     const actor = await resolveActor(viewer);
     const access = { personId: actor.personId, role: actor.role };
-    const [projects, mine, companies, brands] = await Promise.all([
+    const [projects, mine, companies, brands, spaces, people] = await Promise.all([
       listProjects(firma, access),
       listMyCards(access, today),
       listCompanies(today),
       listBrands(),
+      listWorkspaces(actor.personId ?? ""),
+      listPeople(today),
     ]);
-    return { projects, mine, companies, brands };
+    return { projects, mine, companies, brands, spaces, people, selfId: actor.personId ?? "" };
   });
   if (!result.viewer) return <Gate />;
-  const { projects, mine, companies, brands } = result.data;
+  const { projects, mine, companies, brands, spaces, people, selfId } = result.data;
   const company = companies.find((item) => item.id === firma);
-  const brandsWork = projects.filter((project) => project.companyId);
-  const agencyWork = projects.filter((project) => !project.companyId);
+  const grouped = spaces.map((space) => ({
+    space,
+    boards: projects.filter((project) => project.workspaceId === space.id),
+  }));
+  const loose = projects.filter((project) => !grouped.some((group) => group.boards.some((board) => board.id === project.id)));
   return (
     <>
-      <div className="flex flex-wrap items-start justify-between gap-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between">
         {company ? (
           <p className="text-sm text-muted-foreground">
             {company.name}. <Link href="/projeler" className="underline">Tümü</Link>
           </p>
         ) : <span />}
-        <ProjectOpen
-          companies={companies.map((item) => ({ id: item.id, name: item.name }))}
-          brands={brands.map((item) => ({ id: item.id, name: item.name, companyId: item.companyId }))}
-          companyId={company?.id ?? ""}
-        />
+        <div className="flex flex-wrap gap-2">
+          <WorkspaceOpen
+            companies={companies.map((item) => ({ id: item.id, name: item.name }))}
+            brands={brands.map((item) => ({ id: item.id, name: item.name, companyId: item.companyId }))}
+            people={people.filter((person) => person.active).map((person) => ({ id: person.id, name: person.name }))}
+            selfId={selfId}
+          />
+          <ProjectOpen
+            selfId={selfId}
+            spaces={spaces.map((space) => ({ id: space.id, name: space.name, mine: space.mine, members: space.members }))}
+          />
+        </div>
       </div>
       <section className="grid gap-3">
         <div>
@@ -84,17 +96,43 @@ async function ProjectsPage({ searchParams }: { searchParams: Search }) {
           </div>
         )}
       </section>
-      <div className="grid gap-8 lg:grid-cols-2">
-        <ProjectSection title="Marka" tone="brand" empty="Marka panosu yok.">
-          {brandsWork.map((project) => (
-            <ProjectCardLink key={project.id} project={project} />
-          ))}
-        </ProjectSection>
-        <ProjectSection title="Ajans" tone="agency" empty="Ajans panosu yok.">
-          {agencyWork.map((project) => (
-            <ProjectCardLink key={project.id} project={project} />
-          ))}
-        </ProjectSection>
+      {grouped.length === 0 ? (
+        <p className="text-sm text-muted-foreground">Çalışma alanın yok. Önce bir alan aç, panolar onun altında durur.</p>
+      ) : null}
+      <div className="grid gap-8">
+        {grouped.map(({ space, boards }) => (
+          <section key={space.id} className="grid gap-3">
+            <div className="flex flex-wrap items-end justify-between gap-2">
+              <div>
+                <h2 className="font-heading text-2xl">{space.name}</h2>
+                <p className="text-sm text-muted-foreground">{[space.companyName, space.brandName].filter(Boolean).join(" · ") || "Ajans alanı"}</p>
+                {space.description ? <p className="max-w-xl text-sm text-muted-foreground">{space.description}</p> : null}
+              </div>
+              <Link href={`/calisma/${space.id}`} className="text-sm underline">
+                Havuz · {space.memberCount}
+              </Link>
+            </div>
+            {boards.length === 0 ? (
+              <p className="text-sm text-muted-foreground">Bu alanda sana açık pano yok.</p>
+            ) : (
+              <div className="grid gap-3 sm:grid-cols-2">
+                {boards.map((project) => (
+                  <ProjectCardLink key={project.id} project={project} />
+                ))}
+              </div>
+            )}
+          </section>
+        ))}
+        {loose.length > 0 ? (
+          <section className="grid gap-3">
+            <h2 className="font-heading text-2xl">Alansız</h2>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {loose.map((project) => (
+                <ProjectCardLink key={project.id} project={project} />
+              ))}
+            </div>
+          </section>
+        ) : null}
       </div>
     </>
   );
@@ -111,30 +149,14 @@ function ProjectsFrame() {
           <div className="h-28 rounded-2xl bg-muted" />
         </div>
       </section>
-      <div className="grid gap-8 lg:grid-cols-2">
-        <section className="grid gap-3">
-          <h2 className="font-heading text-2xl">Marka</h2>
+      <section className="grid gap-3">
+        <div className="h-8 w-40 rounded-lg bg-muted" />
+        <div className="grid gap-3 sm:grid-cols-2">
           <div className="h-40 rounded-2xl bg-muted" />
-        </section>
-        <section className="grid gap-3">
-          <h2 className="font-heading text-2xl">Ajans</h2>
           <div className="h-40 rounded-2xl bg-muted" />
-        </section>
-      </div>
+        </div>
+      </section>
     </div>
-  );
-}
-
-function ProjectSection({ title, tone, empty, children }: { title: string; tone: "brand" | "agency"; empty: string; children: ReactNode }) {
-  const items = Array.isArray(children) ? children.filter(Boolean) : children ? [children] : [];
-  return (
-    <section className="grid content-start gap-3">
-      <h2 className="flex items-center gap-2 font-heading text-2xl">
-        <span className={tone === "brand" ? "h-4 w-1.5 rounded-full bg-copper" : "h-4 w-1.5 rounded-full bg-pine"} />
-        {title}
-      </h2>
-      {items.length === 0 ? <p className="text-sm text-muted-foreground">{empty}</p> : <div className="grid gap-3">{children}</div>}
-    </section>
   );
 }
 
@@ -147,11 +169,12 @@ function ProjectCardLink({
     description: string;
     companyName: string;
     brandName: string;
+    visibility: string;
     lists: string[];
     openCount: number;
   };
 }) {
-  const place = [project.companyName || "Ajans", project.brandName].filter(Boolean).join(" · ");
+  const place = project.visibility === "private" ? "Özel" : "Çalışma alanı";
   return (
     <Link href={`/projeler/${project.id}`} prefetch className="flex flex-col overflow-hidden rounded-2xl border bg-card hover:border-copper">
       <span className={project.companyName ? "h-1.5 bg-copper" : "h-1.5 bg-pine"} />

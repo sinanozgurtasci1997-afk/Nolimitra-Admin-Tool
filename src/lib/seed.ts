@@ -25,6 +25,7 @@ const TABLES = new Set([
   "projects",
   "project_lists",
   "labels",
+  "workspaces",
 ]);
 
 type Value = string | number | boolean | null;
@@ -557,6 +558,36 @@ export async function insertSample() {
   await sql("insert into task_members (task_id, person_id) values ('t_ajans_toplanti', 'p_ece') on conflict do nothing");
   await sql("update projects set description = 'Stüdyonun kendi iç işleri.' where id = 'pr_ajans'");
   await sql("insert into project_links (left_id, right_id) values ('pr_ajans', 'pr_nora') on conflict do nothing");
+  await put("workspaces", {
+    id: "ws_atolye",
+    name: "Atölye",
+    description: "Stüdyonun kendi işleri. Üyeler buradan panolara dağılır.",
+    company_id: null,
+    brand_id: null,
+    is_sample: true,
+  });
+  await put("workspaces", {
+    id: "ws_nora",
+    name: "Nora Kozmetik",
+    description: "Nora markasının panoları.",
+    company_id: "c_nora",
+    brand_id: null,
+    is_sample: true,
+  });
+  await sql(
+    `insert into workspace_members (workspace_id, person_id, role) values
+      ('ws_atolye', 'p_deniz', 'admin'),
+      ('ws_atolye', 'p_ece', 'member'),
+      ('ws_atolye', 'p_kerem', 'member'),
+      ('ws_atolye', 'p_emre', 'guest'),
+      ('ws_nora', 'p_deniz', 'admin'),
+      ('ws_nora', 'p_ece', 'member'),
+      ('ws_nora', 'p_selin', 'member'),
+      ('ws_nora', 'p_kerem', 'member')
+     on conflict (workspace_id, person_id) do nothing`,
+  );
+  await sql("update projects set workspace_id = 'ws_nora', visibility = 'workspace' where id = 'pr_nora'");
+  await sql("update projects set workspace_id = 'ws_atolye', visibility = 'private' where id = 'pr_ajans'");
   const cardPeople = [
     ["t_nora_kreatif", "p_ece"],
     ["t_nora_kreatif", "p_selin"],
@@ -578,6 +609,7 @@ export async function clearSampleData() {
   await sql("delete from agent_jobs where is_sample = true");
   await sql("delete from tasks where is_sample = true");
   await sql("delete from projects where is_sample = true");
+  await sql("delete from workspaces where is_sample = true");
   await sql("delete from credentials where is_sample = true");
   await sql("delete from revenue_entries where is_sample = true");
   await sql("delete from campaigns where is_sample = true");

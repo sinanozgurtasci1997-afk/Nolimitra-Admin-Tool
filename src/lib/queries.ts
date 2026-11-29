@@ -817,6 +817,9 @@ export type ProjectSummary = {
   brandId: string;
   brandName: string;
   description: string;
+  workspaceId: string;
+  workspaceName: string;
+  visibility: string;
   lists: string[];
   listCount: number;
   openCount: number;
@@ -857,6 +860,10 @@ export type ProjectDetail = {
   lists: ProjectListRow[];
   labels: ProjectLabel[];
   members: { id: string; name: string; role: string }[];
+  workspaceId: string;
+  workspaceName: string;
+  visibility: string;
+  pool: { id: string; name: string; role: string }[];
   invites: { id: string; email: string; role: string; status: string }[];
   links: { id: string; name: string }[];
   role: BoardRole;
@@ -870,6 +877,7 @@ export async function listProjects(companyId: string, access: Access): Promise<P
     `select p.*,
       coalesce(c.name, '') as company_name,
       coalesce(b.name, '') as brand_name,
+      coalesce(w.name, '') as workspace_name,
       coalesce((
         select string_agg(l.name, chr(30) order by l.sort_order, l.name)
         from project_lists l where l.project_id = p.id
@@ -881,6 +889,7 @@ export async function listProjects(companyId: string, access: Access): Promise<P
      from projects p
      left join companies c on c.id = p.company_id
      left join brands b on b.id = p.brand_id
+     left join workspaces w on w.id = p.workspace_id
      where ($1 = '' or p.company_id = $1)
        and ${visibleProjectSql("3", "2")}
      order by p.created_at desc, p.name
@@ -895,10 +904,148 @@ export async function listProjects(companyId: string, access: Access): Promise<P
     brandId: str(row, "brand_id"),
     brandName: str(row, "brand_name"),
     description: str(row, "description"),
+    workspaceId: str(row, "workspace_id"),
+    workspaceName: str(row, "workspace_name"),
+    visibility: str(row, "visibility") || "workspace",
     lists: str(row, "list_names").split(String.fromCharCode(30)).filter(Boolean),
     listCount: num(row, "list_count"),
     openCount: num(row, "open_count"),
   }));
+}
+
+export type WorkspaceSummary = {
+  id: string;
+  name: string;
+  description: string;
+  companyId: string;
+  companyName: string;
+  brandId: string;
+  brandName: string;
+  mine: string;
+  memberCount: number;
+  members: { id: string; name: string; role: string }[];
+};
+
+export async function listWorkspaces(personId: string): Promise<WorkspaceSummary[]> {
+  if (!personId) return [];
+  const rows = await sql<Row>(
+    `select w.*, coalesce(c.name, '') as company_name, coalesce(b.name, '') as brand_name, wm.role as mine,
+       (select count(*) from workspace_members m where m.workspace_id = w.id) as member_count
+     from workspaces w
+     join workspace_members wm on wm.workspace_id = w.id and wm.person_id = $1
+     left join companies c on c.id = w.company_id
+     left join brands b on b.id = w.brand_id
+     order by w.name`,
+    [personId],
+  );
+  const roster = rows.length
+    ? await sql<Row>(
+        `select wm.workspace_id, p.id, p.name, wm.role
+         from workspace_members wm
+         join people p on p.id = wm.person_id
+         where wm.workspace_id in (select workspace_id from workspace_members where person_id = $1)
+         order by p.name`,
+        [personId],
+      )
+    : [];
+  return rows.map((row) => ({
+    id: str(row, "id"),
+    name: str(row, "name"),
+    description: str(row, "description"),
+    companyId: str(row, "company_id"),
+    companyName: str(row, "company_name"),
+    brandId: str(row, "brand_id"),
+    brandName: str(row, "brand_name"),
+    mine: str(row, "mine"),
+    memberCount: num(row, "member_count"),
+    members: roster
+      .filter((person) => str(person, "workspace_id") === str(row, "id"))
+      .map((person) => ({ id: str(person, "id"), name: str(person, "name"), role: str(person, "role") })),
+  }));
+}
+
+export type WorkspaceDetail = {
+  id: string;
+  name: string;
+  description: string;
+  companyName: string;
+  brandName: string;
+  mine: string;
+  members: { id: string; name: string; email: string; role: string }[];
+  invites: { id: string; email: string; role: string; status: string }[];
+  boards: { id: string; name: string; visibility: string; openCount: number }[];
+};
+
+export async function getWorkspace(id: string, personId: string): Promise<WorkspaceDetail | null> {
+  if (!personId) return null;
+  const rows = await sql<Row>(
+    `select w.*, coalesce(c.name, '') as company_name, coalesce(b.name, '') as brand_name, wm.role as mine
+     from workspaces w
+     join workspace_members wm on wm.workspace_id = w.id and wm.person_id = $2
+     left join companies c on c.id = w.company_id
+     left join brands b on b.id = w.brand_id
+     where w.id = $1`,
+    [id, personId],
+  );
+  const workspace = rows[0];
+  if (!workspace) return null;
+  const mine = str(workspace, "mine");
+  const [members, invites, boards] = await Promise.all([
+    sql<Row>(
+      `select p.id, p.name, p.email, wm.role
+       from workspace_members wm
+       join people p on p.id = wm.person_id
+       where wm.workspace_id = $1
+       order by p.name`,
+      [id],
+    ),
+    mine === "admin"
+      ? sql<Row>(
+          "select id, email, role, status from workspace_invites where workspace_id = $1 and status = 'pending' order by email",
+          [id],
+        )
+      : Promise.resolve([]),
+    sql<Row>(
+      `select p.id, p.name, p.visibility,
+         (select count(*) from tasks t join project_lists l on l.id = t.list_id
+          where l.project_id = p.id and t.archived = false) as open_count
+       from projects p
+       where p.workspace_id = $1
+         and (
+           exists (select 1 from project_members pm where pm.project_id = p.id and pm.person_id = $2)
+           or $3 = 'admin'
+           or (p.visibility = 'workspace' and $3 = 'member')
+         )
+       order by p.name`,
+      [id, personId, mine],
+    ),
+  ]);
+  return {
+    id: str(workspace, "id"),
+    name: str(workspace, "name"),
+    description: str(workspace, "description"),
+    companyName: str(workspace, "company_name"),
+    brandName: str(workspace, "brand_name"),
+    mine,
+    members: members.map((row) => ({
+      id: str(row, "id"),
+      name: str(row, "name"),
+      email: str(row, "email"),
+      role: str(row, "role"),
+    })),
+    invites: invites.map((row) => ({
+      id: str(row, "id"),
+      email: str(row, "email"),
+      role: str(row, "role"),
+      status: str(row, "status"),
+    })),
+    boards: boards.map((row) => ({
+      id: str(row, "id"),
+      name: str(row, "name"),
+      visibility: str(row, "visibility"),
+      openCount: num(row, "open_count"),
+    })),
+  };
 }
 
 export type MineCard = {
@@ -951,12 +1098,14 @@ export async function listMyCards(access: Access, today: string): Promise<MineCa
 export async function getProject(id: string, today: string, access: Access): Promise<ProjectDetail | null> {
   const role = await boardRole(access.personId, access.role, id);
   if (!role) return null;
-  const [rows, lists, labels, members, tasks, labelLinks, cardMembers, invites, links] = await Promise.all([
+  const [rows, lists, labels, members, tasks, labelLinks, cardMembers, invites, links, pool] = await Promise.all([
     sql<Row>(
-      `select p.*, coalesce(c.name, '') as company_name, coalesce(b.name, '') as brand_name
+      `select p.*, coalesce(c.name, '') as company_name, coalesce(b.name, '') as brand_name,
+              coalesce(w.name, '') as workspace_name
        from projects p
        left join companies c on c.id = p.company_id
        left join brands b on b.id = p.brand_id
+       left join workspaces w on w.id = p.workspace_id
        where p.id = $1`,
       [id],
     ),
@@ -990,6 +1139,15 @@ export async function getProject(id: string, today: string, access: Access): Pro
     ),
     role === "admin" ? listInvites(id) : Promise.resolve([]),
     listVisibleLinks(id, access),
+    sql<Row>(
+      `select p.id, p.name, wm.role
+       from workspace_members wm
+       join people p on p.id = wm.person_id
+       join projects pr on pr.workspace_id = wm.workspace_id
+       where pr.id = $1
+       order by p.name`,
+      [id],
+    ),
   ]);
   if (!rows[0]) return null;
   const project = rows[0];
@@ -1015,6 +1173,10 @@ export async function getProject(id: string, today: string, access: Access): Pro
     companyName: str(project, "company_name"),
     brandId: str(project, "brand_id"),
     brandName: str(project, "brand_name"),
+    workspaceId: str(project, "workspace_id"),
+    workspaceName: str(project, "workspace_name"),
+    visibility: str(project, "visibility") || "workspace",
+    pool: pool.map((row) => ({ id: str(row, "id"), name: str(row, "name"), role: str(row, "role") })),
     lists: lists.map((row) => ({
       id: str(row, "id"),
       name: str(row, "name"),

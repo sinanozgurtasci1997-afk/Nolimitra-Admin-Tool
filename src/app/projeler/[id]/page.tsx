@@ -69,20 +69,23 @@ async function BoardPage({ params, searchParams }: { params: Promise<{ id: strin
     <div className="flex flex-col gap-3 md:-mx-8 md:-my-8 md:h-[calc(100dvh-3.5rem)] md:px-6 md:pt-4 md:pb-3">
       <div className="shrink-0">
         <PageTitle title={project.name} />
-        <Link href={project.companyId ? `/projeler?firma=${project.companyId}` : "/projeler"} className="text-sm text-muted-foreground underline">
-          Projeler
+        <Link href={project.workspaceId ? `/calisma/${project.workspaceId}` : "/projeler"} className="text-sm text-muted-foreground underline">
+          {project.workspaceName || "Panolar"}
         </Link>
         <BoardTitle
           name={project.name}
           projectId={project.id}
           role={project.role}
+          visibility={project.visibility}
           members={project.members}
+          pool={project.pool}
           invites={project.invites}
           links={project.links}
           choices={visible.map((item) => ({ id: item.id, name: item.name }))}
         />
         <p className="mt-1 text-sm text-muted-foreground">
-          {[project.companyName, project.brandName].filter(Boolean).join(" · ") || "Ajans içi"}
+          {project.visibility === "private" ? "Özel" : "Çalışma alanı"}
+          {project.companyName ? ` · ${[project.companyName, project.brandName].filter(Boolean).join(" · ")}` : ""}
         </p>
         {project.description ? <p className="mt-1 max-w-2xl text-sm text-muted-foreground">{project.description}</p> : null}
       </div>
