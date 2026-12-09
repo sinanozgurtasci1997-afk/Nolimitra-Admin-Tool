@@ -137,7 +137,7 @@ function sumRange(points: DayPoint[], from: number, to: number) {
   return points.slice(from, to).reduce((total, p) => total + p.value, 0);
 }
 
-export type Kpi = { label: string; value: number; previous: number; baseline: number; unit?: "count" | "pct" | "pos" | "money"; lowerIsBetter?: boolean };
+export type Kpi = { label: string; value: number; previous: number; baseline: number; unit?: "count" | "pct" | "pos" | "money"; lowerIsBetter?: boolean; neutral?: boolean };
 
 // ---------------------------------------------------------------------------
 // SEO
@@ -521,7 +521,7 @@ export function adsKpis(brand: Brand): Kpi[] {
   const roas = (a: number, b: number) => Math.round((revenue(a, b) / spend(a, b)) * 100) / 100;
   const orders = (a: number, b: number) => Math.round(revenue(a, b) / 1450);
   return [
-    { label: "Harcama", value: spend(n - 28, n), previous: spend(n - 56, n - 28), baseline: spend(0, 28), unit: "money", lowerIsBetter: false },
+    { label: "Harcama", value: spend(n - 28, n), previous: spend(n - 56, n - 28), baseline: spend(0, 28), unit: "money", neutral: true },
     { label: "Gelir", value: revenue(n - 28, n), previous: revenue(n - 56, n - 28), baseline: revenue(0, 28), unit: "money" },
     { label: "ROAS", value: roas(n - 28, n), previous: roas(n - 56, n - 28), baseline: roas(0, 28) },
     { label: "Sipariş başı maliyet", value: Math.round(spend(n - 28, n) / orders(n - 28, n)), previous: Math.round(spend(n - 56, n - 28) / orders(n - 56, n - 28)), baseline: Math.round(spend(0, 28) / orders(0, 28)), unit: "money", lowerIsBetter: true },

@@ -43,14 +43,14 @@ function show(value: number, unit: Kpi["unit"]): string {
   return nf.format(value);
 }
 
-export function Delta({ value, previous, lowerIsBetter, unit, suffix }: { value: number; previous: number; lowerIsBetter?: boolean; unit?: Kpi["unit"]; suffix: string }) {
+export function Delta({ value, previous, lowerIsBetter, neutral, unit, suffix }: { value: number; previous: number; lowerIsBetter?: boolean; neutral?: boolean; unit?: Kpi["unit"]; suffix: string }) {
   const diff = unit === "pos" ? Math.round((value - previous) * 10) / 10 : pct(value, previous);
   if (diff === null) return null;
   const good = lowerIsBetter ? diff < 0 : diff > 0;
   const Icon = diff === 0 ? Minus : diff > 0 ? ArrowUpRight : ArrowDownRight;
   const text = unit === "pos" ? `${diff > 0 ? "+" : ""}${diff.toLocaleString("tr-TR")} sıra` : `%${Math.abs(diff)}`;
   return (
-    <span className={cn("inline-flex items-center gap-0.5 text-xs font-medium tabular-nums", diff === 0 ? "text-muted-foreground" : good ? "text-good" : "text-bad")}>
+    <span className={cn("inline-flex items-center gap-0.5 text-xs font-medium tabular-nums", diff === 0 || neutral ? "text-muted-foreground" : good ? "text-good" : "text-bad")}>
       <Icon className="size-3.5" aria-hidden="true" />
       {text}
       <span className="font-normal text-muted-foreground">&nbsp;{suffix}</span>
@@ -64,8 +64,8 @@ export function KpiCard({ kpi, sinceLabel = "başlangıca göre" }: { kpi: Kpi; 
       <p className="text-xs text-muted-foreground">{kpi.label}</p>
       <p className="mt-1.5 text-2xl font-semibold tracking-tight tabular-nums">{show(kpi.value, kpi.unit)}</p>
       <div className="mt-2 grid gap-0.5">
-        <Delta value={kpi.value} previous={kpi.previous} lowerIsBetter={kpi.lowerIsBetter} unit={kpi.unit} suffix="önceki 28 güne göre" />
-        <Delta value={kpi.value} previous={kpi.baseline} lowerIsBetter={kpi.lowerIsBetter} unit={kpi.unit} suffix={sinceLabel} />
+        <Delta value={kpi.value} previous={kpi.previous} lowerIsBetter={kpi.lowerIsBetter} neutral={kpi.neutral} unit={kpi.unit} suffix="önceki 28 güne göre" />
+        <Delta value={kpi.value} previous={kpi.baseline} lowerIsBetter={kpi.lowerIsBetter} neutral={kpi.neutral} unit={kpi.unit} suffix={sinceLabel} />
       </div>
     </article>
   );

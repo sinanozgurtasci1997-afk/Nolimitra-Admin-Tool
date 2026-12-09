@@ -205,3 +205,52 @@ export function GroupedBars({
     </figure>
   );
 }
+
+/** Aynı ölçekte iki seri: harcama ve gelir gibi. İkinci seri vurgulu, ilki sakin. */
+export function DualTrend({ a, b, labels, label }: { a: DayPoint[]; b: DayPoint[]; labels: [string, string]; label: string }) {
+  const W = 760;
+  const H = 240;
+  const left = 56;
+  const right = 16;
+  const topPad = 16;
+  const bottom = 28;
+  const hi = niceMax(Math.max(...a.map((p) => p.value), ...b.map((p) => p.value)));
+  const x = (i: number) => left + (i / Math.max(a.length - 1, 1)) * (W - left - right);
+  const y = (v: number) => H - bottom - (v / hi) * (H - topPad - bottom);
+  const path = (s: DayPoint[]) => s.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)} ${y(p.value).toFixed(1)}`).join("");
+  const ticks = [0, 0.25, 0.5, 0.75, 1].map((t) => t * hi);
+  const months: { i: number; label: string }[] = [];
+  let last = "";
+  a.forEach((p, i) => {
+    const m = p.date.slice(0, 7);
+    if (m !== last) {
+      last = m;
+      if (i > 0) months.push({ i, label: MONTHS.at(Number(p.date.slice(5, 7)) - 1) ?? "" });
+    }
+  });
+  return (
+    <figure className="grid gap-2">
+      <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full" role="img" aria-label={label}>
+        {ticks.map((t) => (
+          <g key={t}>
+            <line x1={left} x2={W - right} y1={y(t)} y2={y(t)} className="stroke-border" />
+            <text x={left - 8} y={y(t) + 4} textAnchor="end" className="fill-muted-foreground text-[11px] tabular-nums">
+              {compact(t)}
+            </text>
+          </g>
+        ))}
+        {months.map((m) => (
+          <text key={m.i} x={x(m.i)} y={H - 8} textAnchor="middle" className="fill-muted-foreground text-[11px]">
+            {m.label}
+          </text>
+        ))}
+        <path d={path(a)} fill="none" className="stroke-muted-foreground/60" strokeWidth="1.5" />
+        <path d={path(b)} fill="none" className="stroke-primary" strokeWidth="2" />
+      </svg>
+      <figcaption className="flex gap-4 text-xs text-muted-foreground">
+        <span className="inline-flex items-center gap-1.5"><span className="h-0.5 w-4 bg-muted-foreground/60" />{labels[0]}</span>
+        <span className="inline-flex items-center gap-1.5"><span className="h-0.5 w-4 bg-primary" />{labels[1]}</span>
+      </figcaption>
+    </figure>
+  );
+}
