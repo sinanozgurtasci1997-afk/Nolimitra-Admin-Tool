@@ -15,6 +15,7 @@ const main = [
   { href: "/aylik", label: "Aylık" },
   { href: "/ekip", label: "Ekip" },
   { href: "/baglantilar", label: "Bağlantılar" },
+  { href: "/portal", label: "Müşteri portalı" },
 ];
 
 function active(path: string, href: string) {

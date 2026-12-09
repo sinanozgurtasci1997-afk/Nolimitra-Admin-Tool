@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { IBM_Plex_Sans } from "next/font/google";
 import { Suspense } from "react";
 import "./globals.css";
+import { DeskChrome } from "@/components/desk-chrome";
 import { SideNav } from "@/components/nav";
 import { TitleProvider } from "@/components/page-title";
 import { TopBar } from "@/components/topbar";
@@ -31,19 +32,20 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           İçeriğe geç
         </a>
         <TitleProvider>
-          <div className="md:grid md:min-h-screen md:grid-cols-[232px_1fr]">
-            <Suspense fallback={<div className="bg-pine md:min-h-screen" />}>
-              <SideNav />
-            </Suspense>
-            <div className="min-w-0">
+          <DeskChrome
+            nav={
+              <Suspense fallback={<div className="bg-pine md:min-h-screen" />}>
+                <SideNav />
+              </Suspense>
+            }
+            top={
               <Suspense fallback={<div className="h-14 border-b" />}>
                 <TopBar />
               </Suspense>
-              <main id="icerik" className="mx-auto w-full max-w-[1440px] px-4 py-6 md:px-8 md:py-8">
-                {children}
-              </main>
-            </div>
-          </div>
+            }
+          >
+            {children}
+          </DeskChrome>
         </TitleProvider>
       </body>
     </html>

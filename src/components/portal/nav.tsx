@@ -1,0 +1,57 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { Lock } from "lucide-react";
+import { cn } from "@/lib/utils";
+
+export type NavItem = { href: string; label: string; locked?: boolean };
+
+export function PortalNav({ items }: { items: NavItem[] }) {
+  const path = usePathname();
+  return (
+    <nav className="-mb-px flex gap-1 overflow-x-auto" aria-label="Modüller">
+      {items.map((item, i) => {
+        const active = i === 0 ? path === item.href : path === item.href || path.startsWith(`${item.href}/`);
+        return (
+          <Link
+            key={item.href}
+            href={item.href}
+            aria-current={active ? "page" : undefined}
+            className={cn(
+              "inline-flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-3 text-sm",
+              active ? "border-primary font-medium text-foreground" : "border-transparent text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {item.label}
+            {item.locked ? <Lock className="size-3" aria-label="kapalı" /> : null}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
+
+export function SubNav({ items }: { items: NavItem[] }) {
+  const path = usePathname();
+  return (
+    <nav className="flex gap-1 overflow-x-auto rounded-xl border bg-card p-1" aria-label="Bölümler">
+      {items.map((item, i) => {
+        const active = i === 0 ? path === item.href : path.startsWith(item.href);
+        return (
+          <Link
+            key={item.href}
+            href={item.href}
+            aria-current={active ? "page" : undefined}
+            className={cn(
+              "shrink-0 rounded-lg px-3 py-1.5 text-sm",
+              active ? "bg-primary/10 font-medium text-primary" : "text-muted-foreground hover:bg-muted hover:text-foreground",
+            )}
+          >
+            {item.label}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
