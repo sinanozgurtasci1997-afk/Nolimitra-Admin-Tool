@@ -58,13 +58,13 @@ export function Delta({ value, previous, lowerIsBetter, neutral, unit, suffix }:
   );
 }
 
-export function KpiCard({ kpi, sinceLabel = "başlangıca göre" }: { kpi: Kpi; sinceLabel?: string }) {
+export function KpiCard({ kpi, sinceLabel = "başlangıca göre", prevLabel = "önceki 28 güne göre" }: { kpi: Kpi; sinceLabel?: string; prevLabel?: string }) {
   return (
     <article className="rounded-2xl border bg-card p-4 shadow-[0_1px_2px_rgb(0_0_0/0.04)]">
       <p className="text-xs text-muted-foreground">{kpi.label}</p>
       <p className="mt-1.5 text-2xl font-semibold tracking-tight tabular-nums">{show(kpi.value, kpi.unit)}</p>
       <div className="mt-2 grid gap-0.5">
-        <Delta value={kpi.value} previous={kpi.previous} lowerIsBetter={kpi.lowerIsBetter} neutral={kpi.neutral} unit={kpi.unit} suffix="önceki 28 güne göre" />
+        <Delta value={kpi.value} previous={kpi.previous} lowerIsBetter={kpi.lowerIsBetter} neutral={kpi.neutral} unit={kpi.unit} suffix={prevLabel} />
         <Delta value={kpi.value} previous={kpi.baseline} lowerIsBetter={kpi.lowerIsBetter} neutral={kpi.neutral} unit={kpi.unit} suffix={sinceLabel} />
       </div>
     </article>

@@ -12,7 +12,7 @@ export async function TopBar() {
   const identity = await getIdentity(await headers());
   if (!identity.verified) {
     return (
-      <header className="flex h-14 items-center border-b px-4 text-sm text-muted-foreground md:px-8">
+      <header className="flex h-16 items-center border-b bg-card px-4 text-sm text-muted-foreground md:px-8">
         Oturum yok
       </header>
     );
@@ -36,7 +36,7 @@ export async function TopBar() {
   const role = actor.role ? ROLE_LABEL[actor.role as keyof typeof ROLE_LABEL] ?? "" : "";
   const name = identity.kind === "key" ? `Anahtar · ${identity.name || "adsız"}` : actor.name || identity.name || "Ekip";
   return (
-    <header className="flex h-14 items-center justify-between gap-4 border-b px-4 md:px-8">
+    <header className="flex h-16 items-center justify-between gap-4 border-b bg-card px-4 md:px-8">
       <PageLabel />
       <div className="min-w-0 text-right">
         <p className="truncate text-sm font-medium">{name}</p>

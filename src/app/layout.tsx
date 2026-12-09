@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { IBM_Plex_Sans } from "next/font/google";
+import { Plus_Jakarta_Sans } from "next/font/google";
 import { Suspense } from "react";
 import "./globals.css";
 import { DeskChrome } from "@/components/desk-chrome";
@@ -7,10 +7,10 @@ import { SideNav } from "@/components/nav";
 import { TitleProvider } from "@/components/page-title";
 import { TopBar } from "@/components/topbar";
 
-const plex = IBM_Plex_Sans({
+const font = Plus_Jakarta_Sans({
   subsets: ["latin", "latin-ext"],
-  weight: ["400", "600"],
-  variable: "--font-plex",
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-app",
 });
 
 export const instant = false;
@@ -23,7 +23,7 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="tr" className={`${plex.variable} h-full antialiased`}>
+    <html lang="tr" className={`${font.variable} h-full antialiased`}>
       <body className="min-h-full bg-background text-foreground">
         <a
           href="#icerik"
@@ -34,12 +34,12 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <TitleProvider>
           <DeskChrome
             nav={
-              <Suspense fallback={<div className="bg-pine md:min-h-screen" />}>
+              <Suspense fallback={<div className="border-r bg-card md:min-h-screen" />}>
                 <SideNav />
               </Suspense>
             }
             top={
-              <Suspense fallback={<div className="h-14 border-b" />}>
+              <Suspense fallback={<div className="h-16 border-b bg-card" />}>
                 <TopBar />
               </Suspense>
             }

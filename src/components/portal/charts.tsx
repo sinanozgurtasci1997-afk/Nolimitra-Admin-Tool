@@ -35,20 +35,30 @@ export function TrendChart({
   label,
   invert = false,
   width = 760,
+  height,
+  compare,
+  compareLabel = "Önceki dönem",
+  seriesLabel = "Seçili dönem",
 }: {
   points: DayPoint[];
   milestones?: Milestone[];
   label: string;
   invert?: boolean;
   width?: number;
+  height?: number;
+  /** Önceki eşit dönem; sıraya göre eşlenir, kesik çizgiyle çizilir. */
+  compare?: DayPoint[];
+  compareLabel?: string;
+  seriesLabel?: string;
 }) {
   const W = width;
-  const H = width < 600 ? 220 : 240;
+  const H = height ?? (width < 600 ? 220 : 240);
   const left = 48;
   const right = 16;
   const topPad = 16;
   const bottom = 28;
-  const values = points.map((p) => p.value);
+  const cmp = compare?.slice(0, points.length) ?? [];
+  const values = [...points.map((p) => p.value), ...cmp.map((p) => p.value)];
   const lo = invert ? Math.max(0, Math.floor(Math.min(...values) - 2)) : 0;
   const hi = invert ? Math.ceil(Math.max(...values) + 2) : niceMax(Math.max(...values));
   const x = (i: number) => left + (i / Math.max(points.length - 1, 1)) * (W - left - right);
@@ -57,16 +67,23 @@ export function TrendChart({
     return invert ? topPad + t * (H - topPad - bottom) : H - bottom - t * (H - topPad - bottom);
   };
   const line = points.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)} ${y(p.value).toFixed(1)}`).join("");
+  const cmpLine = cmp.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)} ${y(p.value).toFixed(1)}`).join("");
   const area = invert ? "" : `${line}L${x(points.length - 1)} ${H - bottom}L${x(0)} ${H - bottom}Z`;
   const ticks = [0, 0.25, 0.5, 0.75, 1].map((t) => lo + t * (hi - lo));
   const monthTicks: { i: number; label: string }[] = [];
   let lastMonth = "";
-  points.forEach((p, i) => {
+  const spanDays = points.length > 1 ? (Date.parse(points[points.length - 1].date) - Date.parse(points[0].date)) / 864e5 : 0;
+  if (spanDays <= 120) {
+    const every = Math.max(1, Math.ceil(points.length / 8));
+    points.forEach((p, i) => {
+      if (i % every === 0) monthTicks.push({ i, label: `${Number(p.date.slice(8, 10))} ${MONTHS.at(Number(p.date.slice(5, 7)) - 1)}` });
+    });
+  } else points.forEach((p, i) => {
     const m = p.date.slice(0, 7);
     if (m !== lastMonth) {
       lastMonth = m;
       const month = Number(p.date.slice(5, 7));
-      if (i > 0 && (month - 1) % 2 === 0) monthTicks.push({ i, label: `${MONTHS.at(month - 1)}${month === 1 ? ` ${p.date.slice(2, 4)}` : ""}` });
+      if (i > 0 && (spanDays < 300 || (month - 1) % 2 === 0)) monthTicks.push({ i, label: `${MONTHS.at(month - 1)}${month === 1 ? ` ${p.date.slice(2, 4)}` : ""}` });
     }
   });
   const placed = milestones
@@ -93,7 +110,15 @@ export function TrendChart({
           </text>
         ))}
         {area ? <path d={area} className="fill-primary/10" /> : null}
+        {cmpLine ? <path d={cmpLine} fill="none" className="stroke-muted-foreground/60" strokeWidth="1.5" strokeDasharray="4 4" /> : null}
         <path d={line} fill="none" className="stroke-primary" strokeWidth="2" strokeLinejoin="round" />
+        {points.length <= 40
+          ? points.map((p, i) => (
+              <circle key={p.date} cx={x(i)} cy={y(p.value)} r="3" className="fill-card stroke-primary" strokeWidth="1.5">
+                <title>{`${formatShort(p.date)}: ${invert ? p.value.toLocaleString("tr-TR") : nf.format(Math.round(p.value))}`}</title>
+              </circle>
+            ))
+          : null}
         {placed.map((p) => (
           <g key={p.n}>
             <title>{`${p.m.date}: ${p.m.label}`}</title>
@@ -105,6 +130,12 @@ export function TrendChart({
           </g>
         ))}
       </svg>
+      {cmp.length ? (
+        <div className="flex gap-4 text-xs text-muted-foreground">
+          <span className="inline-flex items-center gap-1.5"><span className="h-0.5 w-4 bg-primary" />{seriesLabel}</span>
+          <span className="inline-flex items-center gap-1.5"><span className="w-4 border-t border-dashed border-muted-foreground" />{compareLabel}</span>
+        </div>
+      ) : null}
       {placed.length ? (
         <figcaption>
           <ol className="grid gap-x-6 gap-y-1 text-xs text-muted-foreground sm:grid-cols-2">
@@ -253,4 +284,78 @@ export function DualTrend({ a, b, labels, label }: { a: DayPoint[]; b: DayPoint[
       </figcaption>
     </figure>
   );
+}
+
+/** Birden çok seri, aynı eksende: rakip görünürlüğü gibi. Sizin seriniz kalın ve vurgulu. */
+export function MultiTrend({
+  series,
+  label,
+  unit = "",
+  height = 220,
+}: {
+  series: { name: string; points: DayPoint[]; hue: number; strong?: boolean }[];
+  label: string;
+  unit?: string;
+  height?: number;
+}) {
+  const W = 760;
+  const H = height;
+  const left = 44;
+  const right = 16;
+  const topPad = 12;
+  const bottom = 28;
+  const n = Math.max(...series.map((s) => s.points.length));
+  const hi = niceMax(Math.max(...series.flatMap((s) => s.points.map((p) => p.value))));
+  const x = (i: number) => left + (i / Math.max(n - 1, 1)) * (W - left - right);
+  const y = (v: number) => H - bottom - (v / hi) * (H - topPad - bottom);
+  const ticks = [0, 0.25, 0.5, 0.75, 1].map((t) => t * hi);
+  const first = series[0]?.points ?? [];
+  const every = Math.max(1, Math.ceil(first.length / 7));
+  return (
+    <figure className="grid gap-3">
+      <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full" role="img" aria-label={label}>
+        {ticks.map((t) => (
+          <g key={t}>
+            <line x1={left} x2={W - right} y1={y(t)} y2={y(t)} className="stroke-border" />
+            <text x={left - 8} y={y(t) + 4} textAnchor="end" className="fill-muted-foreground text-[11px] tabular-nums">
+              {t.toLocaleString("tr-TR", { maximumFractionDigits: 1 })}
+              {unit}
+            </text>
+          </g>
+        ))}
+        {first.map((p, i) =>
+          i % every === 0 ? (
+            <text key={p.date} x={x(i)} y={H - 8} textAnchor="middle" className="fill-muted-foreground text-[11px]">
+              {`${Number(p.date.slice(8, 10))} ${MONTHS.at(Number(p.date.slice(5, 7)) - 1)}`}
+            </text>
+          ) : null,
+        )}
+        {[...series].sort((a, b) => Number(a.strong ?? false) - Number(b.strong ?? false)).map((s) => (
+          <path
+            key={s.name}
+            d={s.points.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)} ${y(p.value).toFixed(1)}`).join("")}
+            fill="none"
+            stroke={`oklch(${s.strong ? 0.52 : 0.68} ${s.strong ? 0.16 : 0.12} ${s.hue})`}
+            strokeWidth={s.strong ? 2.5 : 1.5}
+            strokeLinejoin="round"
+          >
+            <title>{s.name}</title>
+          </path>
+        ))}
+      </svg>
+      <figcaption className="flex flex-wrap gap-4 text-xs text-muted-foreground">
+        {series.map((s) => (
+          <span key={s.name} className={s.strong ? "inline-flex items-center gap-1.5 font-semibold text-foreground" : "inline-flex items-center gap-1.5"}>
+            <span className="h-0.5 w-4" style={{ background: `oklch(${s.strong ? 0.52 : 0.68} ${s.strong ? 0.16 : 0.12} ${s.hue})` }} />
+            {s.name}
+          </span>
+        ))}
+      </figcaption>
+    </figure>
+  );
+}
+
+/** Aralığa göre uygun gruplama: kısa aralık günlük, uzun aralık haftalık. */
+export function bucket(points: DayPoint[], mode: "sum" | "avg" = "sum"): DayPoint[] {
+  return points.length <= 45 ? points : weekly(points, mode);
 }

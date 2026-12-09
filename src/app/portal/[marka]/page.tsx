@@ -1,10 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Lock } from "lucide-react";
-import { Card } from "@/components/portal/ui";
-import { formatShort } from "@/components/portal/charts";
 import { TILES, type Tile } from "@/lib/portal/modules";
-import { brandBySlug, seoWork, type Brand } from "@/lib/portal/sample";
+import { brandBySlug, type Brand } from "@/lib/portal/sample";
 import { cn } from "@/lib/utils";
 
 function badgeFor(tile: Tile, brand: Brand): { kind: "count"; value: number; label: string } | { kind: "dot"; label: string } | null {
@@ -24,12 +22,11 @@ export default async function PortalHome({ params }: { params: Promise<{ marka: 
   const { marka } = await params;
   const brand = brandBySlug(marka);
   if (!brand) notFound();
-  const work = seoWork().filter((w) => w.status === "done").slice(0, 3);
   return (
-    <div className="grid gap-10">
-      <div className="pt-2">
+    <div className="grid gap-12 py-6 md:py-12">
+      <div className="text-center">
         <p className="text-sm text-muted-foreground">Hoş geldiniz</p>
-        <h1 className="mt-1 text-3xl font-semibold tracking-tight">{brand.name} için hangi alana bakıyoruz?</h1>
+        <h1 className="mt-1 text-3xl font-bold tracking-tight md:text-4xl">{brand.name} için hangi alana bakıyoruz?</h1>
       </div>
 
       <ul className="grid grid-cols-2 gap-x-6 gap-y-8 sm:grid-cols-3 lg:grid-cols-6">
@@ -73,19 +70,6 @@ export default async function PortalHome({ params }: { params: Promise<{ marka: 
         })}
       </ul>
 
-      <Card title="Son yapılanlar" action={<Link href={`/portal/${brand.slug}/seo/gunluk`} className="text-sm text-primary hover:underline">Tümü</Link>}>
-        <ul className="divide-y">
-          {work.map((w) => (
-            <li key={w.title} className="flex flex-wrap items-baseline justify-between gap-2 py-2.5 first:pt-0 last:pb-0">
-              <div>
-                <p className="text-sm font-medium">{w.title}</p>
-                <p className="text-xs text-muted-foreground">{w.note}</p>
-              </div>
-              <span className="text-xs text-muted-foreground tabular-nums">{formatShort(w.date)}</span>
-            </li>
-          ))}
-        </ul>
-      </Card>
     </div>
   );
 }

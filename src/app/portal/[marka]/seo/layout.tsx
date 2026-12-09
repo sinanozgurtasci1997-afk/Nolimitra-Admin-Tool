@@ -14,6 +14,7 @@ export default async function SeoLayout({ children, params }: { children: React.
         items={[
           { href: base, label: "Özet" },
           { href: `${base}/performans`, label: "Performans" },
+          { href: `${base}/rakipler`, label: "Rakipler" },
           { href: `${base}/saglik`, label: "Sağlık" },
           { href: `${base}/icerik`, label: "İçerik ve Meta" },
           { href: `${base}/firsatlar`, label: "Fırsatlar" },

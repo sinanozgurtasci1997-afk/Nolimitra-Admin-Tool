@@ -7,15 +7,15 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-plex), ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-app), ui-sans-serif, system-ui, sans-serif;
   --font-mono: ui-monospace, monospace;
-  --font-heading: var(--font-plex), ui-sans-serif, system-ui, sans-serif;
+  --font-heading: var(--font-app), ui-sans-serif, system-ui, sans-serif;
   --color-seo: #2f6d4f;
   --color-software: #24527a;
   --color-performance: #a15c12;
-  --color-pine: #1a2421;
-  --color-paper: #f6f1e6;
-  --color-copper: #c4622d;
+  --color-pine: oklch(0.23 0.012 264);
+  --color-paper: oklch(0.99 0 0);
+  --color-copper: oklch(0.52 0.16 262);
   --color-good: oklch(0.56 0.13 155);
   --color-bad: oklch(0.56 0.19 27);
   --color-warn: oklch(0.8 0.15 80);
@@ -59,24 +59,24 @@
 }
 
 :root {
-  --background: oklch(0.962 0.016 88);
-  --foreground: oklch(0.29 0.02 55);
-  --card: oklch(0.985 0.012 92);
-  --card-foreground: oklch(0.29 0.02 55);
-  --popover: oklch(0.985 0.012 92);
-  --popover-foreground: oklch(0.29 0.02 55);
-  --primary: oklch(0.55 0.12 42);
-  --primary-foreground: oklch(0.98 0.01 92);
-  --secondary: oklch(0.93 0.018 88);
-  --secondary-foreground: oklch(0.29 0.02 55);
-  --muted: oklch(0.93 0.016 88);
-  --muted-foreground: oklch(0.48 0.02 60);
-  --accent: oklch(0.93 0.02 85);
-  --accent-foreground: oklch(0.29 0.02 55);
-  --destructive: oklch(0.52 0.16 28);
-  --border: oklch(0.86 0.02 82);
-  --input: oklch(0.86 0.02 82);
-  --ring: oklch(0.55 0.12 42);
+  --background: oklch(0.968 0.003 264);
+  --foreground: oklch(0.23 0.012 264);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.23 0.012 264);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.23 0.012 264);
+  --primary: oklch(0.52 0.16 262);
+  --primary-foreground: oklch(0.99 0 0);
+  --secondary: oklch(0.95 0.004 264);
+  --secondary-foreground: oklch(0.23 0.012 264);
+  --muted: oklch(0.95 0.004 264);
+  --muted-foreground: oklch(0.52 0.012 264);
+  --accent: oklch(0.95 0.01 262);
+  --accent-foreground: oklch(0.23 0.012 264);
+  --destructive: oklch(0.56 0.19 27);
+  --border: oklch(0.915 0.005 264);
+  --input: oklch(0.915 0.005 264);
+  --ring: oklch(0.52 0.16 262);
   --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.556 0 0);
   --chart-3: oklch(0.439 0 0);
@@ -138,41 +138,17 @@
     @apply font-sans;
   }
   .font-heading {
-    font-weight: 600;
-    letter-spacing: -0.02em;
-  }
-  body {
-    background-image: radial-gradient(1200px 400px at 10% -10%, oklch(0.93 0.03 70 / 0.7), transparent 50%);
+    font-weight: 700;
+    letter-spacing: -0.025em;
   }
 }
 
 ::selection {
-  background: oklch(0.55 0.12 42 / 0.28);
+  background: oklch(0.52 0.16 262 / 0.2);
 }
-/* Müşteri portalı: sade tema. Açık gri zemin, beyaz kartlar, tek vurgu rengi. */
+/* Admin ve müşteri portalı aynı temayı paylaşır; bu sınıf yalnızca tam yükseklik zemini sağlar. */
 .portal-theme {
-  --background: oklch(0.968 0.003 264);
-  --foreground: oklch(0.23 0.012 264);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.23 0.012 264);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.23 0.012 264);
-  --primary: oklch(0.52 0.16 262);
-  --primary-foreground: oklch(0.99 0 0);
-  --secondary: oklch(0.95 0.004 264);
-  --secondary-foreground: oklch(0.23 0.012 264);
-  --muted: oklch(0.95 0.004 264);
-  --muted-foreground: oklch(0.52 0.012 264);
-  --accent: oklch(0.95 0.01 262);
-  --accent-foreground: oklch(0.23 0.012 264);
-  --border: oklch(0.915 0.005 264);
-  --input: oklch(0.915 0.005 264);
-  --ring: oklch(0.52 0.16 262);
   min-height: 100vh;
   background: var(--background);
   color: var(--foreground);
-}
-
-.portal-theme ::selection {
-  background: oklch(0.52 0.16 262 / 0.2);
 }

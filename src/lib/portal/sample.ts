@@ -278,17 +278,220 @@ export function seoAlerts(): Alert[] {
   ];
 }
 
-export type WorkItem = { date: string; title: string; note: string; status: "done" | "doing" | "next" };
+export type WorkItem = {
+  id: string;
+  date: string;
+  title: string;
+  note: string;
+  status: "done" | "doing" | "next";
+  area: "İçerik" | "Teknik" | "Meta" | "Strateji" | "Hız";
+  owner: string;
+  pages: string[];
+  steps: string[];
+  /** Ölçülen ya da beklenen etki. */
+  impact: string;
+};
 
 export function seoWork(): WorkItem[] {
   return [
-    { date: "2026-12-04", title: "Blog yazısı yayında: Shopify'da kategori SEO'su", note: "1.450 kelime, 3 iç link, FAQ schema ile.", status: "done" },
-    { date: "2026-12-02", title: "12 görselin alt metni dolduruldu", note: "Hizmet sayfalarındaki görseller.", status: "done" },
-    { date: "2026-11-28", title: "3 yönlendirme zinciri tek adıma indirildi", note: "Eski /hizmetler/ adresleri.", status: "done" },
-    { date: "2026-11-25", title: "Aylık rapor ve strateji görüşmesi", note: "Aralık önceliği: fiyat sayfası ve yerel SEO.", status: "done" },
-    { date: "2026-12-10", title: "Fiyat sayfası yeniden yazılıyor", note: "Düşen sorgu için içerik ve başlık güncellemesi.", status: "doing" },
-    { date: "2026-12-15", title: "Mobil LCP iyileştirmesi", note: "Ana sayfa görsellerinin sıkıştırılması.", status: "next" },
-    { date: "2026-12-18", title: "Yeni blog taslağı: WordPress hız rehberi", note: "Taslak onayınıza gelecek.", status: "next" },
+    {
+      id: "w1", date: "2026-12-04", title: "Blog yazısı yayında: Shopify'da kategori SEO'su", note: "1.450 kelime, 3 iç link, FAQ schema ile.", status: "done",
+      area: "İçerik", owner: "Ece (içerik)", pages: ["/blog/shopify-kategori-seo/"],
+      steps: ["Anahtar kelime ve rakip içerik analizi", "Taslak yazıldı, uzman kontrolünden geçti", "FAQ schema ve 3 iç link eklendi", "Search Console'dan indeks isteği gönderildi"],
+      impact: "4 günde indekslendi; \"shopify kategori seo\" sorgusunda 18. sıradan başladı.",
+    },
+    {
+      id: "w2", date: "2026-12-02", title: "12 görselin alt metni dolduruldu", note: "Hizmet sayfalarındaki görseller.", status: "done",
+      area: "Meta", owner: "Mert (teknik SEO)", pages: ["/seo-hizmeti/", "/performans-pazarlama/", "/sosyal-medya-yonetimi/"],
+      steps: ["Alt metni boş 12 görsel tarandı", "Sayfa konusuna uygun alt metinler yazıldı", "WordPress medya kütüphanesinde güncellendi"],
+      impact: "Erişilebilirlik puanı 88'den 96'ya çıktı; görsel aramada gösterim artışı bekleniyor.",
+    },
+    {
+      id: "w3", date: "2026-11-28", title: "3 yönlendirme zinciri tek adıma indirildi", note: "Eski /hizmetler/ adresleri.", status: "done",
+      area: "Teknik", owner: "Mert (teknik SEO)", pages: ["/hizmetler/seo/", "/hizmetler/ads/", "/hizmetler/sosyal/"],
+      steps: ["Tarama ile 2+ adımlı yönlendirmeler bulundu", "301 kuralları doğrudan son adrese çevrildi", "İç linkler yeni adreslere güncellendi"],
+      impact: "Tarama bütçesi kaybı azaldı; ilgili sayfaların yüklenme süresi ortalama 320 ms kısaldı.",
+    },
+    {
+      id: "w4", date: "2026-11-25", title: "Aylık rapor ve strateji görüşmesi", note: "Aralık önceliği: fiyat sayfası ve yerel SEO.", status: "done",
+      area: "Strateji", owner: "Deniz (hesap yöneticisi)", pages: [],
+      steps: ["Kasım raporu paylaşıldı", "Düşen sorgular ve fırsatlar konuşuldu", "Aralık öncelikleri birlikte belirlendi"],
+      impact: "Aralık planı: fiyat sayfası yenileme, mobil hız, yerel SEO hazırlığı.",
+    },
+    {
+      id: "w5", date: "2026-12-10", title: "Fiyat sayfası yeniden yazılıyor", note: "Düşen sorgu için içerik ve başlık güncellemesi.", status: "doing",
+      area: "İçerik", owner: "Ece (içerik)", pages: ["/blog/seo-fiyatlari/"],
+      steps: ["İlk 5 rakibin fiyat sayfaları incelendi", "Yeni başlık ve tablo taslağı hazır", "Uzman onayı bekleniyor"],
+      impact: "\"seo fiyatları 2026\" sorgusunda yeniden ilk 10.",
+    },
+    {
+      id: "w6", date: "2026-12-15", title: "Mobil LCP iyileştirmesi", note: "Ana sayfa görsellerinin sıkıştırılması.", status: "next",
+      area: "Hız", owner: "Mert (teknik SEO)", pages: ["/"],
+      steps: ["Ana görsel WebP/AVIF'e çevrilecek", "Kritik CSS satır içine alınacak", "Önbellek eklentisi ayarlanacak"],
+      impact: "mobil LCP 3,1 sn'den 2,5 sn altına.",
+    },
+    {
+      id: "w7", date: "2026-12-18", title: "Yeni blog taslağı: WordPress hız rehberi", note: "Taslak onayınıza gelecek.", status: "next",
+      area: "İçerik", owner: "Ece (içerik)", pages: [],
+      steps: ["Konu ve anahtar kelime seçildi", "Taslak yazılacak", "Onayınıza gönderilecek"],
+      impact: "\"wordpress hızlandırma\" kümesinde ilk görünürlük.",
+    },
+  ];
+}
+
+// ---------------------------------------------------------------------------
+// SEO: dönem bazlı hesaplar (tarih filtresi için)
+
+function indexOfDate(points: DayPoint[], iso: string): number {
+  const first = points[0].date;
+  return Math.min(Math.max(daysBetween(first, iso), 0), points.length);
+}
+
+export function sliceRange(points: DayPoint[], from: string, to: string): DayPoint[] {
+  return points.slice(indexOfDate(points, from), indexOfDate(points, to) + 1);
+}
+
+function sumOf(points: DayPoint[]) {
+  return points.reduce((t, p) => t + p.value, 0);
+}
+
+function avgOf(points: DayPoint[]) {
+  return points.length ? sumOf(points) / points.length : 0;
+}
+
+/** Seçili aralık, önceki eşit aralık ve çalışmaya başladığımız ilk eşit aralık. */
+export function seoKpisRange(brand: Brand, from: string, to: string, prevFrom: string, prevTo: string): Kpi[] {
+  const s = seoSeries(brand);
+  const days = daysBetween(from, to) + 1;
+  const baseFrom = brand.startedOn < s.clicks[0].date ? s.clicks[0].date : brand.startedOn;
+  const baseTo = addDays(baseFrom, days - 1);
+  const pick = (pts: DayPoint[], f: string, t: string) => sliceRange(pts, f, t);
+  const round1 = (v: number) => Math.round(v * 10) / 10;
+  const hasPrev = prevFrom >= s.clicks[0].date;
+  const clicks = [pick(s.clicks, from, to), pick(s.clicks, prevFrom, prevTo), pick(s.clicks, baseFrom, baseTo)];
+  const impressions = [pick(s.impressions, from, to), pick(s.impressions, prevFrom, prevTo), pick(s.impressions, baseFrom, baseTo)];
+  const position = [pick(s.position, from, to), pick(s.position, prevFrom, prevTo), pick(s.position, baseFrom, baseTo)];
+  const sessions = [pick(s.sessions, from, to), pick(s.sessions, prevFrom, prevTo), pick(s.sessions, baseFrom, baseTo)];
+  return [
+    { label: "Organik tıklama", value: sumOf(clicks[0]), previous: hasPrev ? sumOf(clicks[1]) : 0, baseline: sumOf(clicks[2]) },
+    { label: "Gösterim", value: sumOf(impressions[0]), previous: hasPrev ? sumOf(impressions[1]) : 0, baseline: sumOf(impressions[2]) },
+    {
+      label: "Ortalama pozisyon",
+      value: round1(avgOf(position[0])),
+      previous: hasPrev ? round1(avgOf(position[1])) : round1(avgOf(position[0])),
+      baseline: round1(avgOf(position[2])),
+      unit: "pos",
+      lowerIsBetter: true,
+    },
+    {
+      label: "Organik form / dönüşüm",
+      value: Math.round(sumOf(sessions[0]) * 0.021),
+      previous: hasPrev ? Math.round(sumOf(sessions[1]) * 0.021) : 0,
+      baseline: Math.round(sumOf(sessions[2]) * 0.018),
+    },
+  ];
+}
+
+/** Bir tarihteki site sağlığı. Başlangıçta düşük, yapılan işlerle bugüne doğru yükselir. */
+export function seoHealthAt(brand: Brand, iso: string): HealthArea[] {
+  const now = seoHealth();
+  const start = { index: 71, technical: 52, cwv: 48, content: 39 } as Record<string, number>;
+  const total = Math.max(daysBetween(brand.startedOn, DATA_AS_OF), 1);
+  const progress = Math.min(Math.max(daysBetween(brand.startedOn, iso) / total, 0), 1);
+  const eased = 1 - Math.pow(1 - progress, 1.6);
+  return now.map((h) => {
+    const s0 = start[h.key] ?? h.score - 20;
+    return { ...h, score: Math.round(s0 + (h.score - s0) * eased) };
+  });
+}
+
+/** Bir tarihte ilk 3 / 10 / 20'deki sorgu sayısı. */
+export function visibilityAt(brand: Brand, iso: string): { top3: number; top10: number; top20: number } {
+  const total = Math.max(daysBetween(brand.startedOn, DATA_AS_OF), 1);
+  const p = Math.min(Math.max(daysBetween(brand.startedOn, iso) / total, 0), 1);
+  return { top3: Math.round(2 + 14 * p), top10: Math.round(11 + 38 * p), top20: Math.round(34 + 66 * p) };
+}
+
+const MONTH_SHORT = ["Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara"];
+
+/** Aralıktaki her ayın sonundaki görünürlük; en fazla 12 sütun. */
+export function visibilitySeries(brand: Brand, from: string, to: string): VisibilityMonth[] {
+  const out: VisibilityMonth[] = [];
+  let cursor = `${to.slice(0, 7)}-01`;
+  while (out.length < 12) {
+    const end = out.length === 0 ? to : addDays(`${addDays(cursor, 32).slice(0, 7)}-01`, -1);
+    const v = visibilityAt(brand, end);
+    out.unshift({ month: MONTH_SHORT[Number(cursor.slice(5, 7)) - 1], ...v });
+    if (cursor <= from) break;
+    cursor = `${addDays(cursor, -1).slice(0, 7)}-01`;
+  }
+  if (out.length < 3) {
+    // Kısa aralıklarda ay yerine haftalara böl.
+    const weeks: VisibilityMonth[] = [];
+    for (let d = to; weeks.length < 6; d = addDays(d, -7)) {
+      weeks.unshift({ month: `${Number(d.slice(8, 10))} ${MONTH_SHORT[Number(d.slice(5, 7)) - 1]}`, ...visibilityAt(brand, d) });
+    }
+    return weeks;
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// SEO: rakipler
+
+export type Competitor = {
+  domain: string;
+  you?: boolean;
+  /** 0-100 arası görünürlük skoru (sorgu sıralamalarının tıklama payıyla ağırlıklı). */
+  visibility: number;
+  top10: number;
+  traffic: number;
+  authority: number;
+  backlinks: number;
+  hue: number;
+};
+
+export function competitors(brand: Brand): Competitor[] {
+  const own = brand.slug === "nolimitra" ? "nolimitra.com" : `${brand.slug.replace("ornek-", "")}.example`;
+  return [
+    { domain: own, you: true, visibility: 18.4, top10: 49, traffic: 7300, authority: 31, backlinks: 412, hue: 262 },
+    { domain: "rakip-ajans-a.com", visibility: 26.1, top10: 71, traffic: 11800, authority: 44, backlinks: 1980, hue: 25 },
+    { domain: "rakip-ajans-b.com", visibility: 15.2, top10: 38, traffic: 5600, authority: 36, backlinks: 860, hue: 150 },
+    { domain: "rakip-ajans-c.com", visibility: 9.7, top10: 22, traffic: 3100, authority: 28, backlinks: 290, hue: 300 },
+  ];
+}
+
+/** Rakiplerin aralıktaki haftalık görünürlük skoru. */
+export function competitorSeries(brand: Brand, from: string, to: string): { domain: string; you?: boolean; hue: number; points: DayPoint[] }[] {
+  const days = Math.max(daysBetween(from, to) + 1, 14);
+  const start = addDays(to, -(days - 1));
+  const step = days > 120 ? 7 : days > 31 ? 3 : 1;
+  return competitors(brand).map((c, k) => {
+    const r = rng(seedOf(`comp:${brand.slug}:${c.domain}`));
+    const points: DayPoint[] = [];
+    for (let i = 0; i < days; i += step) {
+      const date = addDays(start, i);
+      const back = daysBetween(date, DATA_AS_OF);
+      const trend = c.you ? -back * 0.022 : k === 1 ? -back * 0.004 : k === 2 ? back * 0.006 : -back * 0.002;
+      points.push({ date, value: Math.max(1, Math.round((c.visibility + trend + (r() - 0.5) * 1.2) * 10) / 10) });
+    }
+    return { domain: c.domain, you: c.you, hue: c.hue, points };
+  });
+}
+
+export type KeywordBattle = { query: string; volume: number; positions: (number | null)[] };
+
+/** Ortak sorgularda sıralar: [biz, A, B, C]; null = ilk 100'de yok. */
+export function keywordBattles(): KeywordBattle[] {
+  return [
+    { query: "seo ajansı", volume: 8100, positions: [4, 2, 7, 15] },
+    { query: "shopify seo", volume: 2900, positions: [3, 9, 5, null] },
+    { query: "performans pazarlama ajansı", volume: 1900, positions: [8, 1, 4, 12] },
+    { query: "e-ticaret seo", volume: 2400, positions: [6, 3, 11, 9] },
+    { query: "google ads ajansı", volume: 3600, positions: [13, 2, 6, 18] },
+    { query: "seo fiyatları 2026", volume: 1300, positions: [12, 4, 3, null] },
+    { query: "yerel seo", volume: 1600, positions: [null, 5, 8, 14] },
+    { query: "wordpress seo hizmeti", volume: 720, positions: [9, 14, null, 6] },
   ];
 }
 

@@ -7,20 +7,22 @@ import { cn } from "@/lib/utils";
 
 export type NavItem = { href: string; label: string; locked?: boolean };
 
-export function PortalNav({ items }: { items: NavItem[] }) {
+// Giriş ekranında kutucuklar zaten modülleri gösterir; üst menü yalnızca modül sayfalarında görünür.
+export function PortalNav({ items, home }: { items: NavItem[]; home: string }) {
   const path = usePathname();
+  if (path === home) return null;
   return (
-    <nav className="-mb-px flex gap-1 overflow-x-auto" aria-label="Modüller">
-      {items.map((item, i) => {
-        const active = i === 0 ? path === item.href : path === item.href || path.startsWith(`${item.href}/`);
+    <nav className="flex justify-center gap-1 overflow-x-auto" aria-label="Modüller">
+      {items.map((item) => {
+        const active = path === item.href || path.startsWith(`${item.href}/`);
         return (
           <Link
             key={item.href}
             href={item.href}
             aria-current={active ? "page" : undefined}
             className={cn(
-              "inline-flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-3 text-sm",
-              active ? "border-primary font-medium text-foreground" : "border-transparent text-muted-foreground hover:text-foreground",
+              "inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm",
+              active ? "bg-primary/10 font-semibold text-primary" : "text-muted-foreground hover:bg-muted hover:text-foreground",
             )}
           >
             {item.label}
