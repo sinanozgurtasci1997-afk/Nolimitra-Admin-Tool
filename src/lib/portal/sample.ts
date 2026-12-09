@@ -382,3 +382,205 @@ export function reports(): Report[] {
     { month: "Eylül 2026", title: "Eylül SEO raporu", summary: "Blog takvimi başladı, 4 yazı yayında." },
   ];
 }
+
+// ---------------------------------------------------------------------------
+// Sosyal medya (Instagram)
+
+export type SocialSeries = { followers: DayPoint[]; reach: DayPoint[]; views: DayPoint[] };
+
+const SOCIAL_DAYS = 180;
+
+export function socialSeries(brand: Brand): SocialSeries {
+  const r = rng(seedOf(`social:${brand.slug}`));
+  const start = addDays(DATA_AS_OF, -(SOCIAL_DAYS - 1));
+  let followers = 2400 + Math.round(r() * 1500);
+  const out: SocialSeries = { followers: [], reach: [], views: [] };
+  for (let i = 0; i < SOCIAL_DAYS; i++) {
+    const date = addDays(start, i);
+    const postDay = i % 3 === 0;
+    followers += Math.round(4 + r() * 9 + (postDay ? r() * 14 : 0));
+    const reach = Math.round((900 + i * 9) * (postDay ? 1.9 : 1) * (0.8 + r() * 0.4));
+    out.followers.push({ date, value: followers });
+    out.reach.push({ date, value: reach });
+    out.views.push({ date, value: Math.round(reach * (2.1 + r() * 0.6)) });
+  }
+  return out;
+}
+
+export function socialKpis(brand: Brand): Kpi[] {
+  const s = socialSeries(brand);
+  const n = s.followers.length;
+  const engaged = (from: number, to: number) => Math.round(sumRange(s.reach, from, to) * 0.046);
+  const rate = (from: number, to: number) => Math.round((engaged(from, to) / sumRange(s.reach, from, to)) * 1000) / 10;
+  return [
+    { label: "Takipçi", value: s.followers[n - 1].value, previous: s.followers[n - 29].value, baseline: s.followers[0].value },
+    { label: "Erişim", value: sumRange(s.reach, n - 28, n), previous: sumRange(s.reach, n - 56, n - 28), baseline: sumRange(s.reach, 0, 28) },
+    { label: "Görüntülenme", value: sumRange(s.views, n - 28, n), previous: sumRange(s.views, n - 56, n - 28), baseline: sumRange(s.views, 0, 28) },
+    { label: "Etkileşim oranı", value: rate(n - 28, n) + 0.6, previous: rate(n - 56, n - 28) + 0.3, baseline: rate(0, 28), unit: "pct" },
+  ];
+}
+
+export type PostType = "reels" | "carousel" | "image";
+
+export type Post = {
+  id: string;
+  date: string;
+  type: PostType;
+  caption: string;
+  views: number;
+  likes: number;
+  comments: number;
+  saves: number;
+  shares: number;
+  hue: number;
+  ai: boolean;
+};
+
+export function posts(): Post[] {
+  const captions: [PostType, string, boolean][] = [
+    ["reels", "SEO'da 3 hızlı kazanım: 30 saniyede anlatıyoruz", false],
+    ["carousel", "Shopify mağazanız için 7 maddelik SEO kontrol listesi", false],
+    ["image", "Aralık ekip fotoğrafı: yıl sonu planlama günü", false],
+    ["reels", "Meta reklamlarında bütçe nasıl bölünür?", true],
+    ["carousel", "Müşteri başarı hikâyesi: organik trafik 3 ayda %80 arttı", false],
+    ["image", "Yeni blog yazısı yayında: kategori SEO'su", true],
+    ["reels", "Ajans hayatı: bir rapor günü", false],
+    ["carousel", "Core Web Vitals nedir? 5 slaytta", true],
+    ["image", "Ekibimize katılın: SEO uzmanı arıyoruz", false],
+    ["reels", "Yapay zekâ ile ürün görseli: önce / sonra", true],
+    ["carousel", "Google Ads mı Meta Ads mı? Karar ağacı", false],
+    ["image", "Kasım raporundan bir grafik", false],
+  ];
+  const r = rng(seedOf("posts"));
+  return captions.map(([type, caption, ai], i) => {
+    const base = type === "reels" ? 5200 : type === "carousel" ? 2600 : 1400;
+    const views = Math.round(base * (0.7 + r() * 0.9) * (1 + (captions.length - i) * 0.02));
+    return {
+      id: `p${i + 1}`,
+      date: addDays(DATA_AS_OF, -2 - i * 4),
+      type,
+      caption,
+      views,
+      likes: Math.round(views * (0.035 + r() * 0.03)),
+      comments: Math.round(views * (0.002 + r() * 0.004)),
+      saves: Math.round(views * (type === "carousel" ? 0.03 : 0.008) * (0.6 + r())),
+      shares: Math.round(views * 0.006 * (0.5 + r())),
+      hue: Math.round(r() * 360),
+      ai,
+    };
+  });
+}
+
+export type PlannedPost = { id: string; date: string; time: string; type: PostType; caption: string; status: "draft" | "review" | "scheduled" | "published"; hue: number };
+
+export function plannedPosts(): PlannedPost[] {
+  return [
+    { id: "q1", date: "2026-12-06", time: "19:00", type: "reels", caption: "SEO'da 3 hızlı kazanım", status: "published", hue: 220 },
+    { id: "q2", date: "2026-12-09", time: "12:30", type: "carousel", caption: "Yıl sonu SEO kontrol listesi", status: "review", hue: 30 },
+    { id: "q3", date: "2026-12-10", time: "19:00", type: "reels", caption: "Ürün görseli: önce / sonra", status: "review", hue: 320 },
+    { id: "q4", date: "2026-12-11", time: "10:00", type: "image", caption: "Webinar duyurusu", status: "scheduled", hue: 160 },
+    { id: "q5", date: "2026-12-12", time: "19:00", type: "carousel", caption: "2027 dijital pazarlama trendleri", status: "review", hue: 260 },
+    { id: "q6", date: "2026-12-13", time: "14:00", type: "image", caption: "Hafta sonu ofis kareleri", status: "draft", hue: 90 },
+  ];
+}
+
+export type Credit = { label: string; used: number; limit: number; unit: string };
+
+export function aiCredits(): Credit[] {
+  return [
+    { label: "Görsel üretimi", used: 34, limit: 60, unit: "görsel" },
+    { label: "Video üretimi", used: 25, limit: 60, unit: "saniye" },
+  ];
+}
+
+// ---------------------------------------------------------------------------
+// Performans pazarlama
+
+export type AdsSeries = { spend: DayPoint[]; revenue: DayPoint[] };
+
+const ADS_DAYS = 90;
+
+export function adsSeries(brand: Brand): AdsSeries {
+  const r = rng(seedOf(`ads:${brand.slug}`));
+  const start = addDays(DATA_AS_OF, -(ADS_DAYS - 1));
+  const out: AdsSeries = { spend: [], revenue: [] };
+  for (let i = 0; i < ADS_DAYS; i++) {
+    const date = addDays(start, i);
+    const spend = Math.round(1800 + i * 12 + r() * 600);
+    out.spend.push({ date, value: spend });
+    out.revenue.push({ date, value: Math.round(spend * (3.1 + i / 90 + r() * 1.4)) });
+  }
+  return out;
+}
+
+export function adsKpis(brand: Brand): Kpi[] {
+  const s = adsSeries(brand);
+  const n = s.spend.length;
+  const spend = (a: number, b: number) => sumRange(s.spend, a, b);
+  const revenue = (a: number, b: number) => sumRange(s.revenue, a, b);
+  const roas = (a: number, b: number) => Math.round((revenue(a, b) / spend(a, b)) * 100) / 100;
+  const orders = (a: number, b: number) => Math.round(revenue(a, b) / 1450);
+  return [
+    { label: "Harcama", value: spend(n - 28, n), previous: spend(n - 56, n - 28), baseline: spend(0, 28), unit: "money", lowerIsBetter: false },
+    { label: "Gelir", value: revenue(n - 28, n), previous: revenue(n - 56, n - 28), baseline: revenue(0, 28), unit: "money" },
+    { label: "ROAS", value: roas(n - 28, n), previous: roas(n - 56, n - 28), baseline: roas(0, 28) },
+    { label: "Sipariş başı maliyet", value: Math.round(spend(n - 28, n) / orders(n - 28, n)), previous: Math.round(spend(n - 56, n - 28) / orders(n - 56, n - 28)), baseline: Math.round(spend(0, 28) / orders(0, 28)), unit: "money", lowerIsBetter: true },
+  ];
+}
+
+export type Campaign = { name: string; status: "active" | "paused" | "ended"; objective: string; spend: number; revenue: number; clicks: number; impressions: number; purchases: number };
+
+export function campaigns(): Campaign[] {
+  return [
+    { name: "Yeniden pazarlama · 30 gün", status: "active", objective: "Satış", spend: 18400, revenue: 112300, clicks: 3120, impressions: 148000, purchases: 81 },
+    { name: "Geniş kitle · Kış koleksiyonu", status: "active", objective: "Satış", spend: 26900, revenue: 88700, clicks: 5240, impressions: 412000, purchases: 63 },
+    { name: "Advantage+ alışveriş", status: "active", objective: "Satış", spend: 14200, revenue: 61900, clicks: 2210, impressions: 183000, purchases: 44 },
+    { name: "Marka bilinirliği · Reels", status: "paused", objective: "Erişim", spend: 6100, revenue: 4300, clicks: 1410, impressions: 296000, purchases: 3 },
+    { name: "Kasım indirim haftası", status: "ended", objective: "Satış", spend: 21800, revenue: 140200, clicks: 4630, impressions: 265000, purchases: 102 },
+  ];
+}
+
+export type Creative = { name: string; campaign: string; type: "video" | "image" | "carousel"; spend: number; roas: number; ctr: number; hue: number };
+
+export function creatives(): Creative[] {
+  return [
+    { name: "Ürün önce / sonra · 9:16", campaign: "Yeniden pazarlama · 30 gün", type: "video", spend: 7200, roas: 7.4, ctr: 2.8, hue: 330 },
+    { name: "Kış koleksiyonu carousel", campaign: "Geniş kitle · Kış koleksiyonu", type: "carousel", spend: 9800, roas: 3.9, ctr: 1.6, hue: 210 },
+    { name: "Müşteri yorumu videosu", campaign: "Advantage+ alışveriş", type: "video", spend: 5100, roas: 5.2, ctr: 2.1, hue: 40 },
+    { name: "%20 indirim görseli", campaign: "Kasım indirim haftası", type: "image", spend: 8400, roas: 6.8, ctr: 2.4, hue: 0 },
+    { name: "Marka filmi kısa", campaign: "Marka bilinirliği · Reels", type: "video", spend: 6100, roas: 0.7, ctr: 0.5, hue: 260 },
+    { name: "Ürün listesi tekli görsel", campaign: "Geniş kitle · Kış koleksiyonu", type: "image", spend: 4300, roas: 1.9, ctr: 0.9, hue: 120 },
+  ];
+}
+
+export type FunnelStep = { label: string; value: number };
+
+export function funnel(): FunnelStep[] {
+  return [
+    { label: "Oturum", value: 41800 },
+    { label: "Ürün görüntüleme", value: 22600 },
+    { label: "Sepete ekleme", value: 3910 },
+    { label: "Ödeme başlatma", value: 1620 },
+    { label: "Satın alma", value: 690 },
+  ];
+}
+
+export type Channel = { channel: string; sessions: number; conversions: number; revenue: number };
+
+export function channels(): Channel[] {
+  return [
+    { channel: "Organik arama", sessions: 15200, conversions: 212, revenue: 301000 },
+    { channel: "Ücretli sosyal", sessions: 12400, conversions: 268, revenue: 372000 },
+    { channel: "Doğrudan", sessions: 7100, conversions: 131, revenue: 188000 },
+    { channel: "Organik sosyal", sessions: 4300, conversions: 41, revenue: 52000 },
+    { channel: "E-posta", sessions: 2800, conversions: 38, revenue: 61000 },
+  ];
+}
+
+/** Meta'nın bildirdiği satın alma ile GA4'ün saydığı satın alma; müşterinin en çok sorduğu fark. */
+export function attribution(): { source: string; purchases: number; revenue: number }[] {
+  return [
+    { source: "Meta Ads Yöneticisi", purchases: 293, revenue: 407400 },
+    { source: "GA4 (ücretli sosyal, son tıklama)", purchases: 268, revenue: 372000 },
+  ];
+}
