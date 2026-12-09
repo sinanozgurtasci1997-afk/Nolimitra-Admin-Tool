@@ -15,6 +15,8 @@ const main = [
   { href: "/aylik", label: "Aylık" },
   { href: "/ekip", label: "Ekip" },
   { href: "/baglantilar", label: "Bağlantılar" },
+  { href: "/portfoy", label: "Portföy" },
+  { href: "/onaylar", label: "Onaylar" },
   { href: "/portal", label: "Müşteri portalı" },
 ];
 

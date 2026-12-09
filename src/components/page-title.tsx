@@ -15,6 +15,8 @@ const PAGES: Record<string, string> = {
   "/aylik": "Aylık defter",
   "/ekip": "Ekip",
   "/baglantilar": "Bağlantılar",
+  "/portfoy": "Portföy",
+  "/onaylar": "Onaylar",
 };
 
 export function TitleProvider({ children }: { children: ReactNode }) {
