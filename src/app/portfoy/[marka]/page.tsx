@@ -8,6 +8,8 @@ import { ModuleSwitches } from "@/components/admin/module-switches";
 import { ConnectionPill } from "@/components/portal/connections";
 import { KpiCard, Pill } from "@/components/portal/ui";
 import { withDesk } from "@/lib/gate";
+import { AdsSection, SeoSection, SocialSection } from "@/components/admin/brand-sections";
+import { cn } from "@/lib/utils";
 import { adsKpis, BRANDS, brandBySlug, PLATFORM_LABEL, seoKpis, socialKpis } from "@/lib/portal/sample";
 
 export const instant = false;
@@ -16,17 +18,27 @@ export function generateStaticParams() {
   return BRANDS.map((brand) => ({ marka: brand.slug }));
 }
 
-export default function Page({ params }: { params: Promise<{ marka: string }> }) {
+type Search = Promise<{ bolum?: string }>;
+
+const SECTIONS = [
+  { key: "genel", label: "Genel" },
+  { key: "seo", label: "SEO", module: "seo" },
+  { key: "sosyal", label: "Sosyal medya", module: "social" },
+  { key: "reklam", label: "Reklam yönetimi", module: "performance" },
+] as const;
+
+export default function Page({ params, searchParams }: { params: Promise<{ marka: string }>; searchParams: Search }) {
   return (
     <Suspense fallback={<PageFallback title="Marka" />}>
-      <BrandPage params={params} />
+      <BrandPage params={params} searchParams={searchParams} />
     </Suspense>
   );
 }
 
-async function BrandPage({ params }: { params: Promise<{ marka: string }> }) {
+async function BrandPage({ params, searchParams }: { params: Promise<{ marka: string }>; searchParams: Search }) {
   await connection();
   const { marka } = await params;
+  const { bolum = "genel" } = await searchParams;
   const brand = brandBySlug(marka);
   if (!brand) notFound();
   const result = await withDesk(async () => true);
@@ -48,11 +60,37 @@ async function BrandPage({ params }: { params: Promise<{ marka: string }> }) {
             {brand.company} · {PLATFORM_LABEL[brand.platform]} · {brand.website.replace("https://", "")} · {brand.instagram}
           </p>
         </div>
-        <Link href={`/portal/${brand.slug}`} className="inline-flex h-10 items-center gap-2 rounded-xl bg-pine px-4 text-sm font-medium text-paper hover:bg-pine/90">
+        <Link href={`/portal/${brand.slug}`} className="inline-flex h-10 items-center gap-2 rounded-xl bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90">
           <Eye className="size-4" aria-hidden="true" /> Müşteri gözüyle aç
         </Link>
       </div>
 
+      <nav className="flex gap-1 overflow-x-auto rounded-xl border bg-card p-1" aria-label="Bölümler">
+        {SECTIONS.map((sec) => {
+          const off = "module" in sec && !brand.modules[sec.module];
+          return (
+            <Link
+              key={sec.key}
+              href={`/portfoy/${brand.slug}${sec.key === "genel" ? "" : `?bolum=${sec.key}`}`}
+              aria-current={bolum === sec.key ? "page" : undefined}
+              className={cn(
+                "shrink-0 rounded-lg px-3 py-1.5 text-sm",
+                bolum === sec.key ? "bg-primary/10 font-semibold text-primary" : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                off && "opacity-50",
+              )}
+            >
+              {sec.label}
+              {off ? " · kapalı" : ""}
+            </Link>
+          );
+        })}
+      </nav>
+
+      {bolum === "seo" ? <SeoSection brand={brand} /> : null}
+      {bolum === "sosyal" ? <SocialSection brand={brand} /> : null}
+      {bolum === "reklam" ? <AdsSection brand={brand} /> : null}
+      {bolum !== "genel" ? null : (
+      <>
       <div className="grid gap-4 sm:grid-cols-3">
         {kpis.map((k) => (
           <KpiCard key={k.label} kpi={k} />
@@ -95,6 +133,8 @@ async function BrandPage({ params }: { params: Promise<{ marka: string }> }) {
         </section>
       </div>
       <p className="text-xs text-muted-foreground">Örnek ekran · Kimlik bilgileri, temsilciler ve sosyal hesaplar mevcut Firmalar kaydına bağlanacak.</p>
+      </>
+      )}
     </div>
   );
 }
