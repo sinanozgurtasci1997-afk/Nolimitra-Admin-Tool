@@ -6,7 +6,7 @@ import { aiCredits } from "@/lib/portal/sample";
 export const instant = false;
 
 export default async function SocialStudio({ params }: { params: BrandParams }) {
-  await loadBrand(params);
+  const brand = await loadBrand(params);
   const credits = aiCredits();
   return (
     <div className="grid gap-6">
@@ -29,7 +29,7 @@ export default async function SocialStudio({ params }: { params: BrandParams }) 
           </div>
         }
       />
-      <Studio />
+      <Studio brandName={brand.instagram.replace("@", "") || brand.name} />
       <p className="text-xs text-muted-foreground">Örnek ekran · Üretim ve yayın Faz 3&apos;te açılacak. Bu ay kalan krediler paketinize göre gösteriliyor.</p>
     </div>
   );

@@ -623,6 +623,82 @@ export function socialKpis(brand: Brand): Kpi[] {
   ];
 }
 
+/** Seçili aralık için Instagram özetleri. */
+export function socialKpisRange(brand: Brand, from: string, to: string, prevFrom: string, prevTo: string): Kpi[] {
+  const s = socialSeries(brand);
+  const first = s.followers[0].date;
+  const hasPrev = prevFrom >= first;
+  const reach = [sumOf(sliceRange(s.reach, from, to)), hasPrev ? sumOf(sliceRange(s.reach, prevFrom, prevTo)) : 0, sumOf(s.reach.slice(0, daysBetween(from, to) + 1))];
+  const views = [sumOf(sliceRange(s.views, from, to)), hasPrev ? sumOf(sliceRange(s.views, prevFrom, prevTo)) : 0, sumOf(s.views.slice(0, daysBetween(from, to) + 1))];
+  const at = (iso: string) => s.followers[Math.min(Math.max(daysBetween(first, iso), 0), s.followers.length - 1)].value;
+  const gain = at(to) - at(addDays(from, -1));
+  const prevGain = hasPrev ? at(prevTo) - at(addDays(prevFrom, -1)) : 0;
+  const firstGain = at(addDays(first, daysBetween(from, to))) - at(first);
+  return [
+    { label: "Yeni takipçi", value: gain, previous: prevGain, baseline: firstGain },
+    { label: "Erişim", value: reach[0], previous: reach[1], baseline: reach[2] },
+    { label: "Görüntülenme", value: views[0], previous: views[1], baseline: views[2] },
+    { label: "Profil ziyareti", value: Math.round(reach[0] * 0.061), previous: Math.round(reach[1] * 0.057), baseline: Math.round(reach[2] * 0.04) },
+    { label: "Bağlantı tıklaması", value: Math.round(reach[0] * 0.0072), previous: Math.round(reach[1] * 0.0064), baseline: Math.round(reach[2] * 0.003) },
+    { label: "Etkileşim oranı", value: 5.2, previous: 4.8, baseline: 3.1, unit: "pct" },
+  ];
+}
+
+/** Haftanın günü × saat dilimi: ortalama etkileşim (0-100). */
+export function bestTimes(): { days: string[]; slots: string[]; grid: number[][] } {
+  const days = ["Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz"];
+  const slots = ["08", "10", "12", "14", "16", "18", "20", "22"];
+  const r = rng(seedOf("times"));
+  const grid = days.map((_, d) =>
+    slots.map((h) => {
+      const hour = Number(h);
+      const peak = Math.exp(-Math.pow(hour - 20, 2) / 10) * 70 + Math.exp(-Math.pow(hour - 12.5, 2) / 4) * 40;
+      const weekend = d >= 5 ? (hour < 12 ? 0.7 : 1.1) : 1;
+      return Math.round(Math.min(100, (peak * weekend + r() * 15) * (d === 3 ? 1.12 : 1)));
+    }),
+  );
+  return { days, slots, grid };
+}
+
+export function audience(): { ages: { label: string; women: number; men: number }[]; cities: { city: string; share: number }[] } {
+  return {
+    ages: [
+      { label: "18-24", women: 7, men: 6 },
+      { label: "25-34", women: 21, men: 19 },
+      { label: "35-44", women: 15, men: 14 },
+      { label: "45-54", women: 6, men: 7 },
+      { label: "55+", women: 2, men: 3 },
+    ],
+    cities: [
+      { city: "İstanbul", share: 46 },
+      { city: "Ankara", share: 14 },
+      { city: "İzmir", share: 11 },
+      { city: "Bursa", share: 5 },
+      { city: "Antalya", share: 4 },
+    ],
+  };
+}
+
+export type Pillar = { name: string; posts: number; reach: number; engagement: number };
+
+export function contentPillars(): Pillar[] {
+  return [
+    { name: "Eğitici (SEO ipuçları)", posts: 14, reach: 3900, engagement: 6.8 },
+    { name: "Başarı hikâyesi", posts: 5, reach: 4600, engagement: 5.9 },
+    { name: "Ekip ve kültür", posts: 8, reach: 2100, engagement: 7.4 },
+    { name: "Kampanya / duyuru", posts: 6, reach: 1700, engagement: 2.6 },
+  ];
+}
+
+export function socialRivals(brand: Brand): { handle: string; you?: boolean; followers: number; growth: number; postsPerWeek: number; engagement: number }[] {
+  return [
+    { handle: brand.instagram, you: true, followers: socialSeries(brand).followers.at(-1)?.value ?? 0, growth: 8.4, postsPerWeek: 3.5, engagement: 5.2 },
+    { handle: "@rakipajansa", followers: 18400, growth: 2.1, postsPerWeek: 5, engagement: 2.4 },
+    { handle: "@rakipajansb", followers: 6900, growth: 4.6, postsPerWeek: 2, engagement: 3.9 },
+    { handle: "@rakipajansc", followers: 3200, growth: 1.2, postsPerWeek: 1.5, engagement: 4.1 },
+  ];
+}
+
 export type PostType = "reels" | "carousel" | "image";
 
 export type Post = {
