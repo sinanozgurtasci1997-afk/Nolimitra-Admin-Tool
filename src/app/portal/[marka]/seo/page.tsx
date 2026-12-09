@@ -250,7 +250,7 @@ export default async function SeoOverview({ params, searchParams }: { params: Br
                   <div className={cn("h-full rounded-full", c.you ? "bg-primary" : "bg-muted-foreground/40")} style={{ width: `${(c.visibility / totalVis) * 100}%` }} />
                 </div>
                 <p className="text-[11px] text-muted-foreground tabular-nums">
-                  {c.top10} sorgu ilk 10'da · ~{compact(c.traffic)} aylık tıklama
+                  {c.top10} sorgu ilk 10&apos;da · ~{compact(c.traffic)} aylık tıklama
                 </p>
               </li>
             ))}
