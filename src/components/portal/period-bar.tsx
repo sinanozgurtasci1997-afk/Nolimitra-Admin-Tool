@@ -21,12 +21,34 @@ function dots(iso: string) {
 }
 
 /** Pano üstündeki dönem filtresi. Seçim adres çubuğuna yazılır; sayfa sunucuda yeniden hesaplanır. */
-export function PeriodBar({ current, from, to, min, max, presets }: { current: string; from: string; to: string; min: string; max: string; presets: Preset[] }) {
+export function PeriodBar({
+  current,
+  from,
+  to,
+  min,
+  max,
+  presets,
+  keep = {},
+  children,
+}: {
+  current: string;
+  from: string;
+  to: string;
+  min: string;
+  max: string;
+  presets: Preset[];
+  /** Dönem değişince korunacak diğer filtreler (ör. platform). */
+  keep?: Record<string, string>;
+  children?: React.ReactNode;
+}) {
   const path = usePathname();
   const router = useRouter();
   const [open, setOpen] = useState<"presets" | "range" | null>(null);
   const [draft, setDraft] = useState({ from, to });
-  const custom = (f: string, t: string) => `${path}?donem=ozel&bas=${f}&bit=${t}`;
+  const extra = Object.entries(keep)
+    .map(([k, v]) => `&${k}=${encodeURIComponent(v)}`)
+    .join("");
+  const custom = (f: string, t: string) => `${path}?donem=ozel&bas=${f}&bit=${t}${extra}`;
 
   return (
     <div className="relative flex flex-wrap items-center gap-2 rounded-2xl border bg-card p-2 shadow-[0_1px_2px_rgb(0_0_0/0.04)]">
@@ -34,7 +56,7 @@ export function PeriodBar({ current, from, to, min, max, presets }: { current: s
         {SEGMENTS.map((s) => (
           <Link
             key={s.key}
-            href={`${path}?donem=${s.key}`}
+            href={`${path}?donem=${s.key}${extra}`}
             scroll={false}
             aria-current={current === s.key ? "true" : undefined}
             className={cn(
@@ -46,6 +68,8 @@ export function PeriodBar({ current, from, to, min, max, presets }: { current: s
           </Link>
         ))}
       </div>
+
+      {children}
 
       <button
         type="button"

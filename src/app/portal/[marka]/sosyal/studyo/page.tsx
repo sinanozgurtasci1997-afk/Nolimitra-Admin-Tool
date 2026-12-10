@@ -12,7 +12,7 @@ export default async function SocialStudio({ params }: { params: BrandParams }) 
     <div className="grid gap-6">
       <PageHead
         title="Stüdyo"
-        lead="Sohbet eder gibi görsel ve kısa video üretin, revize edin, açıklamayı düzenleyin, onaylayıp Instagram'a gönderin. Onay sizde."
+        lead="Sohbet eder gibi görsel ve kısa video üretin, revize edin, açıklamayı düzenleyin, onaylayıp Instagram ve Facebook'a gönderin. Onay sizde."
         right={
           <div className="flex gap-4">
             {credits.map((c) => (

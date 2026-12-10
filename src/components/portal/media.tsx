@@ -25,3 +25,20 @@ export function MediaTile({ hue, type, caption, ai, className }: { hue: number; 
     </div>
   );
 }
+
+/** Marka ikonu yerine sade rozet: lucide marka ikonlarını taşımıyor. */
+export function PlatformMark({ platform, className }: { platform: "instagram" | "facebook"; className?: string }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        "grid size-5 shrink-0 place-items-center rounded-md text-[10px] font-bold text-white",
+        platform === "instagram" ? "bg-[linear-gradient(135deg,#f58529,#dd2a7b_50%,#8134af)]" : "bg-[#1877f2]",
+        className,
+      )}
+    >
+      {platform === "instagram" ? "IG" : "f"}
+    </span>
+  );
+}
+

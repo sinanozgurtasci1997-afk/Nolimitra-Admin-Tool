@@ -593,21 +593,32 @@ export type SocialSeries = { followers: DayPoint[]; reach: DayPoint[]; views: Da
 
 const SOCIAL_DAYS = 180;
 
-export function socialSeries(brand: Brand): SocialSeries {
-  const r = rng(seedOf(`social:${brand.slug}`));
+export type SocialPlatform = "instagram" | "facebook" | "tumu";
+
+function socialSeriesOne(brand: Brand, platform: "instagram" | "facebook"): SocialSeries {
+  const fb = platform === "facebook";
+  const r = rng(seedOf(`social${fb ? "-fb" : ""}:${brand.slug}`));
   const start = addDays(DATA_AS_OF, -(SOCIAL_DAYS - 1));
-  let followers = 2400 + Math.round(r() * 1500);
+  let followers = fb ? 5200 + Math.round(r() * 800) : 2400 + Math.round(r() * 1500);
   const out: SocialSeries = { followers: [], reach: [], views: [] };
   for (let i = 0; i < SOCIAL_DAYS; i++) {
     const date = addDays(start, i);
     const postDay = i % 3 === 0;
-    followers += Math.round(4 + r() * 9 + (postDay ? r() * 14 : 0));
-    const reach = Math.round((900 + i * 9) * (postDay ? 1.9 : 1) * (0.8 + r() * 0.4));
+    followers += fb ? Math.round(1 + r() * 4) : Math.round(4 + r() * 9 + (postDay ? r() * 14 : 0));
+    const reach = Math.round((fb ? 520 + i * 3 : 900 + i * 9) * (postDay ? 1.9 : 1) * (0.8 + r() * 0.4));
     out.followers.push({ date, value: followers });
     out.reach.push({ date, value: reach });
-    out.views.push({ date, value: Math.round(reach * (2.1 + r() * 0.6)) });
+    out.views.push({ date, value: Math.round(reach * (fb ? 1.4 + r() * 0.3 : 2.1 + r() * 0.6)) });
   }
   return out;
+}
+
+export function socialSeries(brand: Brand, platform: SocialPlatform = "instagram"): SocialSeries {
+  if (platform !== "tumu") return socialSeriesOne(brand, platform);
+  const a = socialSeriesOne(brand, "instagram");
+  const b = socialSeriesOne(brand, "facebook");
+  const add = (x: DayPoint[], y: DayPoint[]) => x.map((p, i) => ({ date: p.date, value: p.value + y[i].value }));
+  return { followers: add(a.followers, b.followers), reach: add(a.reach, b.reach), views: add(a.views, b.views) };
 }
 
 export function socialKpis(brand: Brand): Kpi[] {
@@ -624,8 +635,8 @@ export function socialKpis(brand: Brand): Kpi[] {
 }
 
 /** Seçili aralık için Instagram özetleri. */
-export function socialKpisRange(brand: Brand, from: string, to: string, prevFrom: string, prevTo: string): Kpi[] {
-  const s = socialSeries(brand);
+export function socialKpisRange(brand: Brand, from: string, to: string, prevFrom: string, prevTo: string, platform: SocialPlatform = "instagram"): Kpi[] {
+  const s = socialSeries(brand, platform);
   const first = s.followers[0].date;
   const hasPrev = prevFrom >= first;
   const reach = [sumOf(sliceRange(s.reach, from, to)), hasPrev ? sumOf(sliceRange(s.reach, prevFrom, prevTo)) : 0, sumOf(s.reach.slice(0, daysBetween(from, to) + 1))];
@@ -640,7 +651,11 @@ export function socialKpisRange(brand: Brand, from: string, to: string, prevFrom
     { label: "Görüntülenme", value: views[0], previous: views[1], baseline: views[2] },
     { label: "Profil ziyareti", value: Math.round(reach[0] * 0.061), previous: Math.round(reach[1] * 0.057), baseline: Math.round(reach[2] * 0.04) },
     { label: "Bağlantı tıklaması", value: Math.round(reach[0] * 0.0072), previous: Math.round(reach[1] * 0.0064), baseline: Math.round(reach[2] * 0.003) },
-    { label: "Etkileşim oranı", value: 5.2, previous: 4.8, baseline: 3.1, unit: "pct" },
+    platform === "facebook"
+      ? { label: "Etkileşim oranı", value: 2.1, previous: 1.9, baseline: 1.4, unit: "pct" }
+      : platform === "tumu"
+        ? { label: "Etkileşim oranı", value: 4.1, previous: 3.8, baseline: 2.5, unit: "pct" }
+        : { label: "Etkileşim oranı", value: 5.2, previous: 4.8, baseline: 3.1, unit: "pct" },
   ];
 }
 
@@ -713,6 +728,8 @@ export type Post = {
   shares: number;
   hue: number;
   ai: boolean;
+  /** Gönderinin yayınlandığı yerler. */
+  platforms: ("instagram" | "facebook")[];
 };
 
 export function posts(): Post[] {
@@ -746,20 +763,21 @@ export function posts(): Post[] {
       shares: Math.round(views * 0.006 * (0.5 + r())),
       hue: Math.round(r() * 360),
       ai,
+      platforms: type === "reels" ? ["instagram", "facebook"] : i % 3 === 0 ? ["facebook"] : i % 2 === 0 ? ["instagram", "facebook"] : ["instagram"],
     };
   });
 }
 
-export type PlannedPost = { id: string; date: string; time: string; type: PostType; caption: string; status: "draft" | "review" | "scheduled" | "published"; hue: number };
+export type PlannedPost = { id: string; date: string; time: string; type: PostType; caption: string; status: "draft" | "review" | "scheduled" | "published"; hue: number; platforms?: ("instagram" | "facebook")[] };
 
 export function plannedPosts(): PlannedPost[] {
   return [
-    { id: "q1", date: "2026-12-06", time: "19:00", type: "reels", caption: "SEO'da 3 hızlı kazanım", status: "published", hue: 220 },
-    { id: "q2", date: "2026-12-09", time: "12:30", type: "carousel", caption: "Yıl sonu SEO kontrol listesi", status: "review", hue: 30 },
-    { id: "q3", date: "2026-12-10", time: "19:00", type: "reels", caption: "Ürün görseli: önce / sonra", status: "review", hue: 320 },
-    { id: "q4", date: "2026-12-11", time: "10:00", type: "image", caption: "Webinar duyurusu", status: "scheduled", hue: 160 },
-    { id: "q5", date: "2026-12-12", time: "19:00", type: "carousel", caption: "2027 dijital pazarlama trendleri", status: "review", hue: 260 },
-    { id: "q6", date: "2026-12-13", time: "14:00", type: "image", caption: "Hafta sonu ofis kareleri", status: "draft", hue: 90 },
+    { id: "q1", date: "2026-12-06", time: "19:00", type: "reels", caption: "SEO'da 3 hızlı kazanım", status: "published", hue: 220, platforms: ["instagram", "facebook"] },
+    { id: "q2", date: "2026-12-09", time: "12:30", type: "carousel", caption: "Yıl sonu SEO kontrol listesi", status: "review", hue: 30, platforms: ["instagram"] },
+    { id: "q3", date: "2026-12-10", time: "19:00", type: "reels", caption: "Ürün görseli: önce / sonra", status: "review", hue: 320, platforms: ["instagram", "facebook"] },
+    { id: "q4", date: "2026-12-11", time: "10:00", type: "image", caption: "Webinar duyurusu", status: "scheduled", hue: 160, platforms: ["facebook"] },
+    { id: "q5", date: "2026-12-12", time: "19:00", type: "carousel", caption: "2027 dijital pazarlama trendleri", status: "review", hue: 260, platforms: ["instagram", "facebook"] },
+    { id: "q6", date: "2026-12-13", time: "14:00", type: "image", caption: "Hafta sonu ofis kareleri", status: "draft", hue: 90, platforms: ["instagram"] },
   ];
 }
 

@@ -2,7 +2,8 @@ import Link from "next/link";
 import { Bookmark, Eye, Heart, MessageCircle, Send } from "lucide-react";
 import { bucket, compact, formatShort, nf, TrendChart } from "@/components/portal/charts";
 import { Detail, ExpandHint } from "@/components/portal/detail";
-import { MediaTile, TYPE_LABEL } from "@/components/portal/media";
+import { MediaTile, PlatformMark, TYPE_LABEL } from "@/components/portal/media";
+import { parsePlatform, PlatformFilter } from "@/components/portal/platform-filter";
 import { PeriodBar } from "@/components/portal/period-bar";
 import { Card, KpiCard, PageHead, Pill, SampleNote, Table, Td } from "@/components/portal/ui";
 import { addDays, presets, resolvePeriod, type PeriodSearch } from "@/lib/portal/period";
@@ -59,13 +60,17 @@ function PostDetail({ p }: { p: Post }) {
   );
 }
 
-export default async function SocialOverview({ params, searchParams }: { params: BrandParams; searchParams: Promise<PeriodSearch> }) {
+export default async function SocialOverview({ params, searchParams }: { params: BrandParams; searchParams: Promise<PeriodSearch & { platform?: string | string[] }> }) {
   const brand = await loadBrand(params);
   const base = `/portal/${brand.slug}/sosyal`;
-  const series = socialSeries(brand);
+  const search = await searchParams;
+  const platform = parsePlatform(search.platform);
+  const series = socialSeries(brand, platform);
   const earliest = series.followers[0].date;
-  const period = resolvePeriod(await searchParams, earliest);
-  const kpis = socialKpisRange(brand, period.from, period.to, period.prevFrom, period.prevTo);
+  const period = resolvePeriod(search, earliest);
+  const kpis = socialKpisRange(brand, period.from, period.to, period.prevFrom, period.prevTo, platform);
+  const periodQuery: Record<string, string> = period.key === "ozel" ? { donem: "ozel", bas: period.from, bit: period.to } : { donem: period.key };
+  const where = platform === "tumu" ? "Instagram ve Facebook" : platform === "facebook" ? "Facebook" : "Instagram";
   const windowFrom = period.days < 14 ? addDays(period.to, -13) : period.from;
   const grain = Math.max(period.days, 14) > 45 ? "haftalık" : "günlük";
   const chart = {
@@ -74,14 +79,14 @@ export default async function SocialOverview({ params, searchParams }: { params:
     views: bucket(sliceRange(series.views, windowFrom, period.to)),
   };
 
-  const all = posts();
+  const all = posts().filter((p) => platform === "tumu" || p.platforms.includes(platform));
   const best = [...all].sort((a, b) => b.views - a.views).slice(0, 4);
   const byType = (["reels", "carousel", "image"] as PostType[]).map((type) => {
     const list = all.filter((p) => p.type === type);
     return { type, avg: Math.round(list.reduce((t, p) => t + p.views, 0) / list.length), count: list.length };
   });
   const maxAvg = Math.max(...byType.map((t) => t.avg));
-  const week = plannedPosts().filter((p) => p.status !== "published");
+  const week = plannedPosts().filter((p) => p.status !== "published" && (platform === "tumu" || (p.platforms ?? ["instagram"]).includes(platform)));
   const times = bestTimes();
   const top = times.grid.flatMap((row, d) => row.map((v, h) => ({ v, d, h }))).sort((a, b) => b.v - a.v)[0];
   const aud = audience();
@@ -92,12 +97,14 @@ export default async function SocialOverview({ params, searchParams }: { params:
   return (
     <div className="grid gap-6">
       <PageHead
-        eyebrow={`Instagram · ${brand.instagram}`}
-        title={`Bu dönemde ${kpis[0].value.toLocaleString("tr-TR")} yeni takipçi`}
-        lead="Profesyonel hesap verisi; her gece güncellenir."
+        eyebrow={`${where} · ${platform === "facebook" ? `${brand.name} sayfası` : brand.instagram}`}
+        title={`${where}: bu dönemde ${kpis[0].value.toLocaleString("tr-TR")} yeni takipçi`}
+        lead="Meta hesap verisi; her gece güncellenir. Tümü seçiliyken iki platform toplanır."
         right={<SampleNote />}
       />
-      <PeriodBar current={period.key} from={period.from} to={period.to} min={earliest} max={DATA_AS_OF} presets={presets(brand.startedOn, earliest)} />
+      <PeriodBar current={period.key} from={period.from} to={period.to} min={earliest} max={DATA_AS_OF} presets={presets(brand.startedOn, earliest)} keep={{ platform }}>
+        <PlatformFilter base={base} current={platform} query={periodQuery} />
+      </PeriodBar>
 
       <div className="grid gap-4 sm:grid-cols-3 xl:grid-cols-6">
         {kpis.map((kpi) => (
@@ -108,7 +115,7 @@ export default async function SocialOverview({ params, searchParams }: { params:
       <div className="grid gap-4 xl:grid-cols-[1fr_340px]">
         <Card title={`Erişim, ${grain}`} action={<span className="text-xs text-muted-foreground">Tıklayın, büyüsün</span>}>
           <Detail
-            title="Instagram ayrıntısı"
+            title={`${where} ayrıntısı`}
             subtitle={`${formatShort(windowFrom)} – ${formatShort(period.to)}`}
             triggerClassName="group block w-full cursor-zoom-in"
             triggerLabel="Grafiği büyüt"
@@ -227,7 +234,14 @@ export default async function SocialOverview({ params, searchParams }: { params:
                 triggerClassName="group grid gap-2"
                 trigger={
                   <>
-                    <MediaTile hue={p.hue} type={p.type} caption={p.caption} ai={p.ai} className="transition group-hover:-translate-y-0.5 group-hover:shadow-md" />
+                    <span className="relative">
+                      <MediaTile hue={p.hue} type={p.type} caption={p.caption} ai={p.ai} className="transition group-hover:-translate-y-0.5 group-hover:shadow-md" />
+                      <span className="absolute top-8 right-2 flex flex-col gap-1">
+                        {p.platforms.map((pl) => (
+                          <PlatformMark key={pl} platform={pl} className="size-4 text-[8px] ring-1 ring-white" />
+                        ))}
+                      </span>
+                    </span>
                     <span className="flex justify-between text-xs text-muted-foreground tabular-nums">
                       <span>{compact(p.views)} görüntülenme</span>
                       <span>{formatShort(p.date).replace(/ \d{4}$/, "")}</span>
@@ -245,7 +259,12 @@ export default async function SocialOverview({ params, searchParams }: { params:
             {week.map((p) => (
               <li key={p.id} className="flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0">
                 <div className="min-w-0">
-                  <p className="truncate text-sm">{p.caption}</p>
+                  <p className="flex items-center gap-1.5 truncate text-sm">
+                    {(p.platforms ?? ["instagram"]).map((pl) => (
+                      <PlatformMark key={pl} platform={pl} className="size-4 text-[8px]" />
+                    ))}
+                    <span className="truncate">{p.caption}</span>
+                  </p>
                   <p className="text-xs text-muted-foreground tabular-nums">
                     {formatShort(p.date)} · {p.time} · {TYPE_LABEL[p.type]}
                   </p>
@@ -259,7 +278,7 @@ export default async function SocialOverview({ params, searchParams }: { params:
         </Card>
       </div>
 
-      <Card title="Rakip hesaplar">
+      <Card title="Rakip hesaplar (Instagram)">
         <Table head={["Hesap", "Takipçi", "Büyüme (30 gün)", "Haftalık gönderi", "Etkileşim oranı"]}>
           {socialRivals(brand).map((r) => (
             <tr key={r.handle} className={r.you ? "bg-primary/5" : undefined}>
