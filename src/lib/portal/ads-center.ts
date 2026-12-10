@@ -52,6 +52,31 @@ export type AdProposal = {
 };
 
 const STORIES: Record<string, { title: string; text: string }[]> = {
+  f1: [
+    { title: "Ne gördük", text: "Kanepe sayfasını görüntüleyip satın almayanlara giden set 30 günde ₺5.200 harcadı ve 8 sipariş getirdi; ortalama sepet ₺8.600. Mobilyada karar süresi uzun: siparişlerin yarısı ilk ziyaretten 9 gün sonra geliyor." },
+    { title: "Sorun ne", text: "Bütçe 16:00 civarı bitiyor. Siparişlerin %62'si 19:00-23:00 arasında veriliyor; yani en sıcak saatlerde reklam görünmüyor." },
+    { title: "Riskler ve izleme", text: "Ek bütçe sıklığı artırır. 14 gün boyunca frekansın 4'ün altında, ROAS'ın 7'nin üstünde kalmasını izleyeceğiz." },
+  ],
+  f2: [
+    { title: "Ne gördük", text: "\"Showroom turu\" Reels'i 30 günde ₺3.600 harcadı; izleyenlerin %0,5'i siteye geçti, hiç satış yok. Aynı setteki \"küçük salon fikirleri\" iki kat tıklama alıyor ve 2 satış getirdi." },
+    { title: "Öneri", text: "Showroom videosunu durdurup bütçeyi diğer reklama bırakmak. Video, mağaza ziyareti hedefli ayrı bir yerel kampanyada daha anlamlı olabilir." },
+  ],
+  f3: [
+    { title: "Ne gördük", text: "Katalogdaki ürünlerin %80'i beyaz fon görselle dönüyor. Oda içinde çekilmiş görseli olan 24 ürün %60 daha fazla tıklama alıyor." },
+    { title: "Öneri", text: "Katalog feed'ine oda görsellerini ikinci görsel olarak eklemek ve Advantage+ kreatif seçeneğiyle 14 gün test etmek." },
+  ],
+  f4: [
+    { title: "Ne gördük", text: "Arama terimleri raporunda 9 terim 30 günde ₺1.580 harcadı ve satış getirmedi: \"kanepe yıkama\", \"koltuk döşeme\", \"kiralık koltuk\", \"ikinci el koltuk\" gibi." },
+    { title: "Riskler", text: "Çok düşük: bu terimlerin hiçbiri son 90 günde satış getirmedi." },
+  ],
+  f5: [
+    { title: "Ne gördük", text: "\"Koltuk takımı\" grubu 30 günde ₺3.200 harcadı ve 1 satış getirdi. Bu sorgularda kullanıcılar çoğunlukla 7 parça takım arıyor; mağazada yalnızca 3 parça takım var." },
+    { title: "Riskler", text: "Orta: gösterimler azalır. 14 gün sonra arama terimlerine bakıp grubu tamamen kapatmayı değerlendireceğiz." },
+  ],
+  f6: [
+    { title: "Ne gördük", text: "Yemek odası alışveriş kampanyası 11 gündür \"bütçe kısıtlı\". ROAS 6,1; sepet ortalaması ₺8.900." },
+    { title: "Riskler ve izleme", text: "Bütçe tavanına dikkat: artış ay sonu tahminini yükseltir. 7 gün boyunca ROAS'ın 5'in üstünde kalmasını izleyeceğiz." },
+  ],
   n1: [
     { title: "Ne gördük", text: "\"Ücretsiz SEO ön analizi\" formu son 14 günde 41 başvuru getirdi; satış ekibinin notlarına göre 25'i bütçesi ve sitesi olan gerçek işletme. Form başı maliyet ₺193, hesabın hedefi ₺250." },
     { title: "Sorun ne", text: "Günlük bütçe 14:00 civarı bitiyor. Formların %55'i 18:00-23:00 arasında dolduruluyor; yani karar vericilerin en aktif olduğu saatlerde reklam görünmüyor." },
@@ -210,6 +235,50 @@ const ECOM_SEEDS: Seed[] = [
 ];
 
 
+// Örnek Mobilya: yüksek sepet tutarlı, uzun karar süreli e-ticaret. Ürünler kanepe, yemek masası, yatak odası.
+const FURNITURE_SEEDS: Seed[] = [
+  {
+    id: "m1", platform: "meta", name: "Katalog · Advantage+ mobilya", type: "Satış", objective: "Satın alma", status: "active", dailyBudget: 700,
+    bidStrategy: "Advantage+ (otomatik)", revenue: 186000, clicks: 3480, impressions: 264000, conversions: 21, audience: "Advantage+ (Meta belirler)",
+    groups: [{ name: "Katalog · tüm ürünler", status: "active", spend: 19800, conversions: 21, ctr: 1.3 }],
+  },
+  {
+    id: "m2", platform: "meta", name: "Yeniden pazarlama · ürün görüntüleyenler", type: "Satış", objective: "Satın alma", status: "active", dailyBudget: 350,
+    bidStrategy: "En düşük maliyet", revenue: 112000, clicks: 1650, impressions: 72000, conversions: 13, audience: "Son 60 gün ürün sayfası görüntüleyen, satın almayan",
+    groups: [
+      { name: "Kanepe görüntüleyenler", status: "active", spend: 5200, conversions: 8, ctr: 2.4 },
+      { name: "Yemek odası görüntüleyenler", status: "active", spend: 4900, conversions: 5, ctr: 1.9 },
+    ],
+  },
+  {
+    id: "m3", platform: "meta", name: "İlham · Reels salon dekorasyonu", type: "Trafik", objective: "Bağlantı tıklaması", status: "active", dailyBudget: 250,
+    bidStrategy: "En yüksek hacim", revenue: 14000, clicks: 4120, impressions: 318000, conversions: 2, audience: "TR, 27-50, ilgi alanı: ev dekorasyonu, iç mimari",
+    groups: [
+      { name: "Reels · küçük salon fikirleri", status: "active", spend: 3900, conversions: 2, ctr: 1.1 },
+      { name: "Reels · showroom turu", status: "active", spend: 3600, conversions: 0, ctr: 0.5 },
+    ],
+  },
+  {
+    id: "g1", platform: "google", name: "Arama · Marka", type: "Arama", objective: "Dönüşüm", status: "active", dailyBudget: 120,
+    bidStrategy: "Hedef GBM", revenue: 64000, clicks: 980, impressions: 3900, conversions: 9, audience: "Marka adı ve varyasyonları",
+    groups: [{ name: "Marka · tam eşleme", status: "active", spend: 3300, conversions: 9, ctr: 27 }],
+  },
+  {
+    id: "g2", platform: "google", name: "Arama · Kanepe ve koltuk", type: "Arama", objective: "Dönüşüm", status: "active", dailyBudget: 550,
+    bidStrategy: "Hedef ROAS %500", revenue: 98000, clicks: 2310, impressions: 61000, conversions: 11, audience: "\"köşe koltuk\", \"üçlü kanepe\", \"koltuk takımı\" sorguları",
+    groups: [
+      { name: "Köşe koltuk", status: "active", spend: 7400, conversions: 6, ctr: 4.1 },
+      { name: "Üçlü kanepe", status: "active", spend: 5100, conversions: 4, ctr: 3.6 },
+      { name: "Koltuk takımı", status: "active", spend: 3200, conversions: 1, ctr: 2.0 },
+    ],
+  },
+  {
+    id: "g3", platform: "google", name: "Alışveriş · Yemek odası", type: "Alışveriş", objective: "Satış", status: "active", dailyBudget: 400,
+    bidStrategy: "Dönüşüm değerini artır", revenue: 71000, clicks: 2890, impressions: 142000, conversions: 8, audience: "Ürün feed'i: masa, sandalye, konsol",
+    groups: [{ name: "Ürün grubu · yemek odası", status: "active", spend: 11600, conversions: 8, ctr: 2.0 }],
+  },
+];
+
 // Nolimitra bir dijital ajans: kampanyalar satış değil potansiyel müşteri (form, teklif isteği) toplar.
 // "revenue" bu markalarda gelen taleplerin tahmini sözleşme değeridir.
 const LEAD_SEEDS: Seed[] = [
@@ -265,15 +334,19 @@ export function isLeadBrand(brand: Brand): boolean {
   return LEAD_BRANDS.has(brand.slug);
 }
 
+function isFurniture(brand: Brand): boolean {
+  return brand.slug === "ornek-mobilya";
+}
+
 export function adCampaigns(brand: Brand, platform: AdPlatform): AdCampaign[] {
-  return (isLeadBrand(brand) ? LEAD_SEEDS : ECOM_SEEDS).filter((c) => c.platform === platform).map((c) => {
+  return (isLeadBrand(brand) ? LEAD_SEEDS : isFurniture(brand) ? FURNITURE_SEEDS : ECOM_SEEDS).filter((c) => c.platform === platform).map((c) => {
     const d = daily(`${brand.slug}:${c.id}`, c.dailyBudget, c.status === "paused");
     return { ...c, daily: d, spend: d.reduce((t, p) => t + p.value, 0) };
   });
 }
 
 export function adProposals(brand: Brand, platform: AdPlatform): AdProposal[] {
-  const all = isLeadBrand(brand) ? LEAD_PROPOSALS : ECOM_PROPOSALS;
+  const all = isLeadBrand(brand) ? LEAD_PROPOSALS : isFurniture(brand) ? FURNITURE_PROPOSALS : ECOM_PROPOSALS;
   return all.filter((s) => s.platform === platform).map((s) => ({ ...s, story: STORIES[s.id] }));
 }
 
@@ -348,6 +421,71 @@ const ECOM_PROPOSALS: AdProposal[] = [
       ],
       impact: "Günde ~2 ek satış.", risk: "düşük", confidence: 77, budgetTo: 1000, marginalCpa: 380,
     },
+];
+
+const FURNITURE_PROPOSALS: AdProposal[] = [
+  {
+    id: "f1", platform: "meta", campaignId: "m2", kind: "bütçe",
+    title: "Kanepe yeniden pazarlamasının bütçesini artır",
+    why: "Kanepe görüntüleyenlere giden set 30 günde ROAS 8,9 ile çalışıyor. Bütçe 16:00 civarı bitiyor; akşam saatleri en yüksek sepet saatleri.",
+    evidence: [
+      { label: "ROAS (30 gün)", value: "8,9" },
+      { label: "Ortalama sepet", value: "₺8.600" },
+      { label: "Bütçenin bittiği saat", value: "~16:00" },
+    ],
+    impact: "Ayda ~4 ek sipariş, ROAS 7'nin üstünde kalır.", risk: "düşük", confidence: 80, budgetTo: 460, marginalCpa: 980,
+  },
+  {
+    id: "f2", platform: "meta", campaignId: "m3", kind: "durdur",
+    title: "\"Reels · showroom turu\" reklamını durdur",
+    why: "30 günde ₺3.600 harcadı, ürün sayfasına geçiş oranı %0,5 ve hiç satış yok.",
+    evidence: [
+      { label: "Harcama (30 gün)", value: "₺3.600" },
+      { label: "Satış", value: "0" },
+      { label: "CTR", value: "%0,5 (set ort. %1,1)" },
+    ],
+    impact: "Bütçe \"küçük salon fikirleri\" reklamına kayar, tıklama başı maliyet ~%30 düşer.", risk: "düşük", confidence: 86,
+  },
+  {
+    id: "f3", platform: "meta", campaignId: "m1", kind: "kreatif",
+    title: "Katalog reklamlarına \"evinizde görün\" oda görselleri ekle",
+    why: "Beyaz fonlu ürün görselleri katalogda %1,3 tıklama alıyor; oda içinde çekilmiş görselli ürünler %2,1.",
+    evidence: [
+      { label: "Beyaz fon CTR", value: "%1,3" },
+      { label: "Oda görseli CTR", value: "%2,1" },
+    ],
+    impact: "A/B testi: 14 gün, mevcut bütçe içinde.", risk: "düşük", confidence: 66,
+  },
+  {
+    id: "f4", platform: "google", campaignId: "g2", kind: "anahtar kelime",
+    title: "Kanepe aramasında 9 bilgi ve kiralama terimini negatif ekle",
+    why: "\"kanepe yıkama\", \"koltuk döşeme\", \"kiralık koltuk\" gibi terimler 30 günde ₺1.580 harcadı, satış getirmedi.",
+    evidence: [
+      { label: "Boşa harcama (30 gün)", value: "₺1.580" },
+      { label: "Terim sayısı", value: "9" },
+    ],
+    impact: "Aylık ~₺1.550 tasarruf.", risk: "düşük", confidence: 91,
+  },
+  {
+    id: "f5", platform: "google", campaignId: "g2", kind: "teklif",
+    title: "\"Koltuk takımı\" grubunda teklifleri %20 düşür",
+    why: "Grup 30 günde ₺3.200 harcayıp 1 satış getirdi; ROAS 2,4, kârlılık eşiği 3,5.",
+    evidence: [
+      { label: "ROAS (30 gün)", value: "2,4" },
+      { label: "Kârlılık eşiği", value: "3,5" },
+    ],
+    impact: "Harcama ~₺650 azalır, kaybedilen satış beklenmiyor.", risk: "orta", confidence: 69,
+  },
+  {
+    id: "f6", platform: "google", campaignId: "g3", kind: "bütçe",
+    title: "Yemek odası alışveriş kampanyasının bütçesini artır",
+    why: "\"Bütçe kısıtlı\" uyarısı 11 gündür açık; ROAS 6,1.",
+    evidence: [
+      { label: "ROAS (30 gün)", value: "6,1" },
+      { label: "\"Bütçe kısıtlı\" durumu", value: "11 gün" },
+    ],
+    impact: "Ayda ~3 ek sipariş.", risk: "düşük", confidence: 75, budgetTo: 520, marginalCpa: 1700,
+  },
 ];
 
 const LEAD_PROPOSALS: AdProposal[] = [
@@ -429,6 +567,29 @@ export type Ga4Data = {
 };
 
 export function ga4Overview(brand: Brand): Ga4Data {
+  if (isFurniture(brand)) {
+    return {
+      channels: [
+        { channel: "Organik arama", sessions: 9800, conversions: 31, revenue: 262000, change: 9 },
+        { channel: "Ücretli arama (Google Ads)", sessions: 6100, conversions: 28, revenue: 233000, change: 6 },
+        { channel: "Ücretli sosyal (Meta)", sessions: 8900, conversions: 36, revenue: 312000, change: 14 },
+        { channel: "Doğrudan", sessions: 4300, conversions: 22, revenue: 198000, change: 2 },
+        { channel: "Organik sosyal", sessions: 2600, conversions: 4, revenue: 31000, change: 19 },
+        { channel: "E-posta", sessions: 900, conversions: 6, revenue: 52000, change: 3 },
+      ],
+      pages: [
+        { path: "/kanepeler/kose-koltuk/", sessions: 5400, conversionRate: 0.6 },
+        { path: "/yemek-odasi/", sessions: 3700, conversionRate: 0.5 },
+        { path: "/urun/oslo-uclu-kanepe/", sessions: 2100, conversionRate: 1.4 },
+        { path: "/kampanya/", sessions: 2800, conversionRate: 0.2 },
+      ],
+      insights: [
+        { title: "Mobilde sepetten ödemeye geçiş düşük", detail: "Meta'dan gelen mobil ziyaretçilerin %71'i sepete ekledikten sonra teslimat ücreti adımında çıkıyor. Ücreti ürün sayfasında göstermek önerilir.", target: "meta" },
+        { title: "/kampanya/ sayfası trafiği satışa dönmüyor", detail: "Ücretli trafiğin %14'ü bu sayfaya iniyor, dönüşüm oranı %0,2. Reklamları doğrudan kategori sayfalarına yönlendirmek önerilir.", target: "google" },
+        { title: "Satışların yarısı 7 günden uzun sürüyor", detail: "İlk ziyaretten siparişe ortalama 9 gün geçiyor. Yeniden pazarlama penceresini 30 günden 60 güne çıkarmak önerilir.", target: "meta" },
+      ],
+    };
+  }
   if (isLeadBrand(brand)) {
     return {
       channels: [
@@ -497,6 +658,23 @@ export type WizardProfile = {
 
 export function wizardProfile(brand: Brand, platform: AdPlatform): WizardProfile {
   const site = brand.website.replace(/\/$/, "");
+  if (isFurniture(brand)) {
+    return {
+      name: `${brand.name} · Yılbaşı kanepe indirimi`,
+      objective: "Satış",
+      url: `${site}/kanepeler/`,
+      budget: 500,
+      ages: "27-55",
+      location: "Türkiye · teslimat yapılan 12 il",
+      audience: platform === "google" ? "köşe koltuk, üçlü kanepe, kanepe modelleri, yataklı kanepe" : "Son 60 gün ürün görüntüleyenler + ev dekorasyonu ilgi alanı",
+      exclude: platform === "google" ? "kanepe yıkama, koltuk döşeme, kiralık, ikinci el, tamir" : "Son 90 günde satın alanlar",
+      headline: "Yılbaşına Özel Kanepelerde %15 İndirim",
+      text: "Ücretsiz teslimat ve kurulum, 12 taksit. Kumaş örneklerini evinize gönderelim.",
+      budgetNote: "Mobilyada sipariş sayısı az, sepet yüksek: sipariş başı ~₺950. Günlük ₺500 ile ayda ~15 sipariş bekliyorum; ilk 14 gün hedef ROAS koymadan başlayalım.",
+      audienceNote: "Siparişlerin %74'ü 27-55 yaştan geliyor ve teslimat yalnızca 12 ilde. Hedeflemeyi bu illerle sınırlayıp son 90 günde satın alanları hariç tutmayı öneriyorum.",
+      creativeNote: "Kreatif olarak oda içinde çekilmiş kanepe görsellerini öneririm; beyaz fonlu görsellerden %60 daha fazla tıklama alıyor.",
+    };
+  }
   if (isLeadBrand(brand)) {
     return {
       name: `${brand.name} · Ücretsiz SEO ön analizi`,
