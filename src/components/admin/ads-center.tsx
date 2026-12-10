@@ -6,7 +6,7 @@ import { ArrowRight, Check, ChevronRight, Minus, Pause, Play, Plus, Sparkles, Tr
 import { Modal } from "@/components/portal/detail";
 import { TrendChart, nf } from "@/components/portal/charts";
 import { Pill } from "@/components/portal/ui";
-import { AD_PLATFORM_LABEL, type AdCampaign, type AdPlatform, type AdProposal } from "@/lib/portal/ads-center";
+import { AD_PLATFORM_LABEL, type AdCampaign, type AdPlatform, type AdProposal, type WizardProfile } from "@/lib/portal/ads-center";
 import { cn } from "@/lib/utils";
 
 const money = (v: number) => `₺${nf.format(Math.round(v))}`;
@@ -71,7 +71,7 @@ function StatusPill({ status }: { status: AdCampaign["status"] }) {
 // ---------------------------------------------------------------------------
 // Kampanyalar ve öneriler tek bileşende: bir öneriyi uygulamak kampanyanın durumunu da değiştirir.
 
-export function AdsWorkspace({ platform, campaigns, proposals, brandName, initialProposal = null, cap = null }: { platform: AdPlatform; campaigns: AdCampaign[]; proposals: AdProposal[]; brandName: string; initialProposal?: string | null; cap?: { cap: number; projected: number } | null }) {
+export function AdsWorkspace({ platform, campaigns, proposals, brandName, wizard: profile, initialProposal = null, cap = null }: { platform: AdPlatform; campaigns: AdCampaign[]; proposals: AdProposal[]; brandName: string; wizard: WizardProfile; initialProposal?: string | null; cap?: { cap: number; projected: number } | null }) {
   const [over, setOver] = useState<Record<string, Override>>({});
   const [log, setLog] = useState<LogEntry[]>([]);
   const [openCampaign, setOpenCampaign] = useState<string | null>(null);
@@ -268,7 +268,7 @@ export function AdsWorkspace({ platform, campaigns, proposals, brandName, initia
         />
       ) : null}
 
-      <NewCampaignWizard open={wizard} onClose={() => setWizard(false)} platform={platform} brandName={brandName} onCreate={(text) => setLog((prev) => [{ at: now(), text, state: "bekliyor" }, ...prev])} />
+      <NewCampaignWizard open={wizard} onClose={() => setWizard(false)} platform={platform} brandName={brandName} profile={profile} onCreate={(text) => setLog((prev) => [{ at: now(), text, state: "bekliyor" }, ...prev])} />
     </div>
   );
 }
@@ -701,10 +701,10 @@ function FieldLabel({ ai, children }: { ai: boolean; children: ReactNode }) {
   );
 }
 
-function NewCampaignWizard({ open, onClose, platform, brandName, onCreate }: { open: boolean; onClose: () => void; platform: AdPlatform; brandName: string; onCreate: (text: string) => void }) {
+function NewCampaignWizard({ open, onClose, platform, brandName, profile, onCreate }: { open: boolean; onClose: () => void; platform: AdPlatform; brandName: string; profile: WizardProfile; onCreate: (text: string) => void }) {
   const blank = {
-    name: `${brandName} · Yılbaşı satış`,
-    objective: "Satış",
+    name: profile.name,
+    objective: profile.objective,
     type: TYPES[platform][0],
     budget: 400,
     start: "2026-12-15",
@@ -716,7 +716,7 @@ function NewCampaignWizard({ open, onClose, platform, brandName, onCreate }: { o
     exclude: "",
     headline: "",
     text: "",
-    url: "https://nolimitra.com/kis-koleksiyonu/",
+    url: profile.url,
   };
   type Form = typeof blank;
   type Key = keyof Form;
@@ -737,38 +737,39 @@ function NewCampaignWizard({ open, onClose, platform, brandName, onCreate }: { o
     setAiKeys((prev) => new Set([...prev, ...(Object.keys(patch) as Key[])]));
   };
 
+  const lead = profile.objective !== "Satış";
   const draft: Partial<Form> = {
-    objective: "Satış",
-    type: TYPES[platform][platform === "google" ? 1 : 0],
-    budget: 600,
-    bid: BIDS[platform][0],
-    location: "Türkiye · İstanbul, Ankara, İzmir +%20",
-    ages: "25-44",
-    audience: platform === "google" ? "kış montu, yün triko, kaban, yılbaşı hediye" : "Siteyi ziyaret edenler + benzer kitle %1",
-    exclude: platform === "google" ? "ücretsiz, ikinci el, nasıl yapılır, dikiş, kalıp" : "Son 30 günde satın alanlar",
-    headline: "Kışa Hazır: Yılbaşına Özel %20 İndirim",
-    text: "Yeni sezon montlar ve trikolar, 24 saatte kargoda. Yılbaşına kadar %20 indirim.",
+    objective: profile.objective,
+    type: TYPES[platform][platform === "google" ? (lead ? 0 : 1) : lead ? 2 : 0],
+    budget: profile.budget,
+    bid: BIDS[platform][lead && platform === "meta" ? 1 : 0],
+    location: profile.location,
+    ages: profile.ages,
+    audience: profile.audience,
+    exclude: profile.exclude,
+    headline: profile.headline,
+    text: profile.text,
   };
 
   function answer(q: string): AiReply {
     const t = q.toLocaleLowerCase("tr");
     if (t.includes("taslak") || t.includes("doldur") || t.includes("hepsi")) {
       return {
-        text: `Hesabın son 90 gününe göre bir taslak hazırladım:\n• ${draft.type}, satış amacı\n• Günlük ${money(600)}, ilk hafta hacim stratejisi\n• 25-44 yaş, üç büyük şehre %20 artış\n• Başlık ve metin önerisi\n\nForma işlersem adım adım kontrol edip ilerlersin; hiçbir şey hesaba gitmez.`,
+        text: `Hesabın son 90 gününe göre bir taslak hazırladım:\n• ${draft.type}, ${profile.objective.toLocaleLowerCase("tr")} amacı\n• Günlük ${money(profile.budget)}, ilk hafta hacim stratejisi\n• ${profile.ages} yaş, üç büyük şehre %20 artış\n• Başlık ve metin önerisi\n\nForma işlersem adım adım kontrol edip ilerlersin; hiçbir şey hesaba gitmez.`,
         actions: [{ label: "Taslağı forma işle", run: () => { fill(draft); setStep(0); } }],
       };
     }
     if (t.includes("bütçe") || t.includes("ne kadar")) {
-      return { text: "Öğrenme aşamasını geçmek için haftada ~50 dönüşüm gerekiyor. Dönüşüm başı ~₺290 ile günlük ₺600 öneriyorum; daha azı öğrenmeyi uzatır. İlk 7 gün hedef ROAS koymadan hacim stratejisiyle başlayalım.", actions: [{ label: "Bütçe ve teklifi forma işle", run: () => { fill({ budget: 600, bid: BIDS[platform][0] }); setStep(1); } }] };
+      return { text: profile.budgetNote, actions: [{ label: "Bütçe ve teklifi forma işle", run: () => { fill({ budget: draft.budget, bid: draft.bid }); setStep(1); } }] };
     }
     if (t.includes("hedef") || t.includes("kitle") || t.includes("kim")) {
-      return { text: "Satışların %71'i 25-44 yaştan, %58'i İstanbul, Ankara ve İzmir'den geliyor. Bu üç şehre %20 teklif artışı ve son 30 günde satın alanları hariç tutmayı öneriyorum.", actions: [{ label: "Hedeflemeyi forma işle", run: () => { fill({ ages: draft.ages, location: draft.location, audience: draft.audience, exclude: draft.exclude }); setStep(2); } }] };
+      return { text: profile.audienceNote, actions: [{ label: "Hedeflemeyi forma işle", run: () => { fill({ ages: draft.ages, location: draft.location, audience: draft.audience, exclude: draft.exclude }); setStep(2); } }] };
     }
     if (t.includes("başlık") || t.includes("metin") || t.includes("reklam")) {
-      return { text: "Başlık: \"Kışa Hazır: Yılbaşına Özel %20 İndirim\"\nMetin: \"Yeni sezon montlar ve trikolar, 24 saatte kargoda. Yılbaşına kadar %20 indirim.\"\n\nKreatif olarak Stüdyo'daki \"kış kombin\" carousel'ini öneririm; organikte en çok kaydedilen içerik.", actions: [{ label: "Metinleri forma işle", run: () => { fill({ headline: draft.headline, text: draft.text }); setStep(3); } }] };
+      return { text: `Başlık: "${profile.headline}"\nMetin: "${profile.text}"\n\n${profile.creativeNote}`, actions: [{ label: "Metinleri forma işle", run: () => { fill({ headline: draft.headline, text: draft.text }); setStep(3); } }] };
     }
     if (t.includes("tür") || t.includes("amaç")) {
-      return { text: `Son 90 günde ${draft.type} en düşük dönüşüm başı maliyeti verdi. Satış amacı için bu türü öneriyorum.`, actions: [{ label: "Türü forma işle", run: () => { fill({ objective: "Satış", type: draft.type }); setStep(0); } }] };
+      return { text: `Son 90 günde ${draft.type} en düşük dönüşüm başı maliyeti verdi. ${profile.objective} amacı için bu türü öneriyorum.`, actions: [{ label: "Türü forma işle", run: () => { fill({ objective: profile.objective, type: draft.type }); setStep(0); } }] };
     }
     return { text: "Bunu not aldım. Bütçe, hedefleme, kampanya türü ya da reklam metni hakkında sorabilirsin; önerimi forma işleyebilirim, sen de kontrol edip ilerlersin." };
   }

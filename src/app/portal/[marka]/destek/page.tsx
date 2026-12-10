@@ -1,41 +1,44 @@
-import { Mail, MessageSquare } from "lucide-react";
+import { Clock, Mail, Phone } from "lucide-react";
+import { SupportDesk } from "@/components/portal/support";
 import { Card, PageHead } from "@/components/portal/ui";
 import { loadBrand, type BrandParams } from "@/lib/portal/route";
+import { REPRESENTATIVE, supportTickets } from "@/lib/portal/sample";
 
 export const instant = false;
 
 export default async function Support({ params }: { params: BrandParams }) {
   await loadBrand(params);
+  const rep = REPRESENTATIVE;
   return (
-    <div className="grid max-w-3xl gap-6">
-      <PageHead title="Destek" lead="Sorunuz ya da isteğiniz için temsilcinize yazın. Talepleriniz ekibimizin panosuna kart olarak düşer." />
-      <Card title="Temsilciniz">
-        <div className="flex items-center gap-3">
-          <span className="grid size-10 place-items-center rounded-full bg-primary/10 text-sm font-semibold text-primary">NT</span>
-          <div>
-            <p className="text-sm font-medium">Nolimitra temsilcisi</p>
-            <p className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-              <Mail className="size-3.5" aria-hidden="true" /> Faz 1&apos;de gerçek temsilci bilgisi gelecek
-            </p>
+    <div className="grid gap-6">
+      <PageHead title="Destek" lead="Sorunuzu ya da isteğinizi yazın, temsilciniz yanıtlasın." />
+      <div className="grid gap-6 lg:grid-cols-[1fr_300px]">
+        <SupportDesk initial={supportTickets()} />
+        <Card title="Temsilciniz" className="h-fit">
+          <div className="flex items-center gap-3">
+            <span className="grid size-12 place-items-center rounded-full bg-primary/10 font-semibold text-primary">
+              {rep.name.split(" ").map((p) => p[0]).join("")}
+            </span>
+            <div>
+              <p className="font-semibold">{rep.name}</p>
+              <p className="text-sm text-muted-foreground">{rep.title}</p>
+            </div>
           </div>
-        </div>
-      </Card>
-      <Card title="Yeni talep">
-        <form className="grid gap-3">
-          <label className="grid gap-1.5 text-sm">
-            <span className="text-xs text-muted-foreground">Konu</span>
-            <input disabled placeholder="Örn. yeni kampanya için görsel" className="h-10 rounded-xl border bg-background px-3 text-sm" />
-          </label>
-          <label className="grid gap-1.5 text-sm">
-            <span className="text-xs text-muted-foreground">Mesaj</span>
-            <textarea disabled rows={4} className="rounded-xl border bg-background px-3 py-2 text-sm" />
-          </label>
-          <button type="button" disabled className="inline-flex h-10 w-fit items-center gap-2 rounded-xl bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60">
-            <MessageSquare className="size-4" aria-hidden="true" /> Gönder
-          </button>
-          <p className="text-xs text-muted-foreground">Örnek ekran · Talep gönderimi Faz 1&apos;de açılacak.</p>
-        </form>
-      </Card>
+          <ul className="mt-4 grid gap-2 text-sm">
+            <li>
+              <a href={`mailto:${rep.email}`} className="inline-flex items-center gap-2 hover:underline">
+                <Mail className="size-4 text-muted-foreground" aria-hidden="true" /> {rep.email}
+              </a>
+            </li>
+            <li className="inline-flex items-center gap-2">
+              <Phone className="size-4 text-muted-foreground" aria-hidden="true" /> {rep.phone}
+            </li>
+            <li className="inline-flex items-center gap-2 text-muted-foreground">
+              <Clock className="size-4" aria-hidden="true" /> {rep.hours}
+            </li>
+          </ul>
+        </Card>
+      </div>
     </div>
   );
 }

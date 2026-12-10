@@ -52,6 +52,37 @@ export type AdProposal = {
 };
 
 const STORIES: Record<string, { title: string; text: string }[]> = {
+  n1: [
+    { title: "Ne gördük", text: "\"Ücretsiz SEO ön analizi\" formu son 14 günde 41 başvuru getirdi; satış ekibinin notlarına göre 25'i bütçesi ve sitesi olan gerçek işletme. Form başı maliyet ₺193, hesabın hedefi ₺250." },
+    { title: "Sorun ne", text: "Günlük bütçe 14:00 civarı bitiyor. Formların %55'i 18:00-23:00 arasında dolduruluyor; yani karar vericilerin en aktif olduğu saatlerde reklam görünmüyor." },
+    { title: "Riskler ve izleme", text: "Ek bütçe biraz daha pahalı form getirir. 7 gün boyunca nitelikli form oranının %50'nin altına düşüp düşmediğini izleyeceğiz." },
+  ],
+  n2: [
+    { title: "Ne gördük", text: "\"Reklam hesabı denetimi\" formu 10 günde ₺2.400 harcadı ve 3 başvuru getirdi. Üçü de bütçesi olmayan bireysel başvuru; satış ekibi hiçbirini görüşmeye almadı." },
+    { title: "Öneri", text: "Reklamı durdurup bütçeyi aynı setteki SEO ön analizi formuna bırakmak. Denetim teklifini ileride ayrı bir açılış sayfasıyla yeniden test edebiliriz." },
+    { title: "Riskler", text: "Düşük: durdurulan reklam nitelikli talep getirmiyor." },
+  ],
+  n3: [
+    { title: "Ne gördük", text: "Yeniden pazarlama kitlesindeki her 4 kişiden biri sitede yalnızca /kariyer/ sayfasını gezmiş. Bu gruptan son 60 günde hiç teklif isteği gelmedi." },
+    { title: "Öneri", text: "Kariyer sayfası ziyaretçilerini hariç tutan bir özel kitle ekleyip reklamları yalnızca hizmet ve vaka sayfalarını gezenlere göstermek." },
+  ],
+  n4: [
+    { title: "Ne gördük", text: "Organikte en çok kaydedilen içerik \"SEO'da 3 hızlı kazanım\" carousel'i. Vaka çalışması reklamları şu an yalnızca metin ağırlıklı görsellerle dönüyor." },
+    { title: "Öneri", text: "Carousel'in ilk karesine gerçek bir müşteri sonucunu (organik tıklama +%48) koyarak 3 varyasyon üretip 7 günlük test yapmak." },
+  ],
+  n5: [
+    { title: "Ne gördük", text: "Arama terimleri raporunda 11 terim 30 günde ₺1.320 harcadı ve hiç form getirmedi: \"seo nedir\", \"seo dersi\", \"seo kursu\", \"ücretsiz seo aracı\" gibi. Bu aramalar hizmet değil bilgi arıyor." },
+    { title: "Riskler", text: "Çok düşük: bu terimlerin hiçbiri son 90 günde form getirmedi. Bilgi amaçlı aramaları blog içerikleriyle organikte karşılamaya devam ediyoruz." },
+  ],
+  n6: [
+    { title: "Ne gördük", text: "\"seo ajansı\" ve \"seo danışmanlığı\" aramalarında gösterimlerin %41'i sıralama yüzünden kaçıyor. Rakip ajanslar Aralık'ta tekliflerini ortalama %18 artırdı." },
+    { title: "Neden kârlı", text: "Bir SEO sözleşmesinin yıllık değeri ortalama ₺45.000, formların %20'si sözleşmeye dönüyor. Form maliyetinin ₺280'e çıkması bu hesapta çok küçük bir fark." },
+    { title: "Riskler", text: "Orta: ay sonu harcaması ~₺1.800 artar. 14 gün sonra nitelikli form oranına bakıp hedefi yeniden değerlendireceğiz." },
+  ],
+  n7: [
+    { title: "Ne gördük", text: "Google Ads yönetimi kampanyası 6 gündür \"bütçe kısıtlı\". Form başı maliyet ₺245, hedef ₺300." },
+    { title: "Riskler ve izleme", text: "Bütçe tavanına dikkat: artış ay sonu tahminini yükseltir. 7 gün boyunca form başı maliyetin ₺300'ün altında kalmasını izleyeceğiz." },
+  ],
   s1: [
     { title: "Ne gördük", text: "Sepeti terk edenlere giden kampanya son 14 günde her harcanan 1 liraya 6,1 lira gelir getirdi. Bu, hesabın ortalamasının (4,2) belirgin üstünde. Aynı dönemde bir kişi reklamı ortalama 2,3 kez gördü; 4'ün altındaki frekans, kitlenin reklamdan henüz bıkmadığını gösterir." },
     { title: "Sorun ne", text: "Günlük bütçe her gün 11:00 civarında bitiyor. Saatlik veriye göre siparişlerin %58'i 12:00-23:00 arasında geliyor. Yani en çok satış yapılan saatlerde reklam hiç görünmüyor; Meta bunu \"bütçe nedeniyle kaçan gösterim payı %34\" olarak raporluyor." },
@@ -123,7 +154,8 @@ function daily(id: string, budget: number, paused: boolean): DayPoint[] {
 
 type Seed = Omit<AdCampaign, "daily" | "spend"> & { spendRatio?: number };
 
-const SEEDS: Seed[] = [
+// E-ticaret markaları (Örnek Moda ve benzerleri): satış amaçlı kampanyalar.
+const ECOM_SEEDS: Seed[] = [
   {
     id: "m1", platform: "meta", name: "Yeniden pazarlama · sepet", type: "Satış", objective: "Satın alma", status: "active", dailyBudget: 450,
     bidStrategy: "En düşük maliyet", revenue: 82300, clicks: 3120, impressions: 148000, conversions: 81, audience: "Son 30 gün sepete ekleyen, satın almayan",
@@ -149,7 +181,7 @@ const SEEDS: Seed[] = [
   {
     id: "m4", platform: "meta", name: "Marka bilinirliği · Reels", type: "Bilinirlik", objective: "Erişim", status: "paused", dailyBudget: 300,
     bidStrategy: "Erişim", revenue: 4300, clicks: 1410, impressions: 296000, conversions: 3, audience: "TR, 18-34",
-    groups: [{ name: "Reels · ajans hayatı", status: "paused", spend: 6100, conversions: 3, ctr: 0.5 }],
+    groups: [{ name: "Reels · kış stil önerileri", status: "paused", spend: 6100, conversions: 3, ctr: 0.5 }],
   },
   {
     id: "g1", platform: "google", name: "Arama · Marka", type: "Arama", objective: "Dönüşüm", status: "active", dailyBudget: 150,
@@ -177,15 +209,75 @@ const SEEDS: Seed[] = [
   },
 ];
 
+
+// Nolimitra bir dijital ajans: kampanyalar satış değil potansiyel müşteri (form, teklif isteği) toplar.
+// "revenue" bu markalarda gelen taleplerin tahmini sözleşme değeridir.
+const LEAD_SEEDS: Seed[] = [
+  {
+    id: "m1", platform: "meta", name: "Ajans tanıtım · potansiyel müşteri formu", type: "Potansiyel müşteri", objective: "Form doldurma", status: "active", dailyBudget: 400,
+    bidStrategy: "En düşük maliyet", revenue: 58000, clicks: 2140, impressions: 121000, conversions: 46, audience: "TR, 28-55, işletme sahibi ve pazarlama yöneticisi",
+    groups: [
+      { name: "Form · ücretsiz SEO ön analizi", status: "active", spend: 7900, conversions: 41, ctr: 1.9 },
+      { name: "Form · reklam hesabı denetimi", status: "active", spend: 2400, conversions: 3, ctr: 0.6 },
+    ],
+  },
+  {
+    id: "m2", platform: "meta", name: "Yeniden pazarlama · site ziyaretçileri", type: "Potansiyel müşteri", objective: "Teklif isteği", status: "active", dailyBudget: 200,
+    bidStrategy: "Dönüşüm başı maliyet hedefi", revenue: 24000, clicks: 860, impressions: 38000, conversions: 14, audience: "Son 60 gün nolimitra.com ziyaretçileri",
+    groups: [
+      { name: "Carousel · vaka çalışmaları", status: "active", spend: 3100, conversions: 9, ctr: 2.2 },
+      { name: "Video · müşteri yorumu", status: "active", spend: 2600, conversions: 5, ctr: 1.4 },
+    ],
+  },
+  {
+    id: "m4", platform: "meta", name: "Bilinirlik · Reels ajans hayatı", type: "Bilinirlik", objective: "Erişim", status: "paused", dailyBudget: 150,
+    bidStrategy: "Erişim", revenue: 0, clicks: 610, impressions: 142000, conversions: 0, audience: "TR, 22-40, pazarlama ilgi alanı",
+    groups: [{ name: "Reels · ekip ve süreç", status: "paused", spend: 2900, conversions: 0, ctr: 0.4 }],
+  },
+  {
+    id: "g1", platform: "google", name: "Arama · SEO hizmeti", type: "Arama", objective: "Potansiyel müşteri", status: "active", dailyBudget: 350,
+    bidStrategy: "Hedef EBM ₺240", revenue: 64000, clicks: 1180, impressions: 21400, conversions: 38, audience: "\"seo ajansı\", \"seo danışmanlığı\", \"teknik seo\" sorguları",
+    groups: [
+      { name: "SEO ajansı", status: "active", spend: 5200, conversions: 19, ctr: 6.1 },
+      { name: "SEO danışmanlığı", status: "active", spend: 3600, conversions: 13, ctr: 5.4 },
+      { name: "Teknik SEO", status: "active", spend: 1700, conversions: 6, ctr: 4.2 },
+    ],
+  },
+  {
+    id: "g2", platform: "google", name: "Arama · Marka", type: "Arama", objective: "Potansiyel müşteri", status: "active", dailyBudget: 60,
+    bidStrategy: "Tıklamaları artır", revenue: 21000, clicks: 520, impressions: 1600, conversions: 12, audience: "\"nolimitra\" ve varyasyonları",
+    groups: [{ name: "Marka · tam eşleme", status: "active", spend: 1700, conversions: 12, ctr: 33 }],
+  },
+  {
+    id: "g3", platform: "google", name: "Arama · Google Ads yönetimi", type: "Arama", objective: "Potansiyel müşteri", status: "active", dailyBudget: 250,
+    bidStrategy: "Dönüşümleri artır", revenue: 36000, clicks: 690, impressions: 14800, conversions: 17, audience: "\"google ads ajansı\", \"reklam yönetimi\" sorguları",
+    groups: [
+      { name: "Google Ads ajansı", status: "active", spend: 4300, conversions: 11, ctr: 4.9 },
+      { name: "Reklam yönetimi", status: "active", spend: 2900, conversions: 6, ctr: 3.6 },
+    ],
+  },
+];
+
+/** Potansiyel müşteri toplayan (hizmet) markaları; geri kalanı e-ticaret örneğini kullanır. */
+const LEAD_BRANDS = new Set(["nolimitra"]);
+
+export function isLeadBrand(brand: Brand): boolean {
+  return LEAD_BRANDS.has(brand.slug);
+}
+
 export function adCampaigns(brand: Brand, platform: AdPlatform): AdCampaign[] {
-  return SEEDS.filter((c) => c.platform === platform).map((c) => {
+  return (isLeadBrand(brand) ? LEAD_SEEDS : ECOM_SEEDS).filter((c) => c.platform === platform).map((c) => {
     const d = daily(`${brand.slug}:${c.id}`, c.dailyBudget, c.status === "paused");
     return { ...c, daily: d, spend: d.reduce((t, p) => t + p.value, 0) };
   });
 }
 
 export function adProposals(brand: Brand, platform: AdPlatform): AdProposal[] {
-  const all: AdProposal[] = [
+  const all = isLeadBrand(brand) ? LEAD_PROPOSALS : ECOM_PROPOSALS;
+  return all.filter((s) => s.platform === platform).map((s) => ({ ...s, story: STORIES[s.id] }));
+}
+
+const ECOM_PROPOSALS: AdProposal[] = [
     {
       id: "s1", platform: "meta", campaignId: "m1", kind: "bütçe",
       title: "Sepet kampanyasının bütçesini artır",
@@ -256,9 +348,79 @@ export function adProposals(brand: Brand, platform: AdPlatform): AdProposal[] {
       ],
       impact: "Günde ~2 ek satış.", risk: "düşük", confidence: 77, budgetTo: 1000, marginalCpa: 380,
     },
-  ];
-  return all.filter((s) => s.platform === platform && brand.slug.length > 0).map((s) => ({ ...s, story: STORIES[s.id] }));
-}
+];
+
+const LEAD_PROPOSALS: AdProposal[] = [
+  {
+    id: "n1", platform: "meta", campaignId: "m1", kind: "bütçe",
+    title: "SEO ön analizi formunun bütçesini artır",
+    why: "Form başı maliyet ₺193 ve gelen formların %62'si nitelikli. Bütçe her gün 14:00 civarı bitiyor; karar vericiler formu en çok akşam dolduruyor.",
+    evidence: [
+      { label: "Form başı maliyet (14 gün)", value: "₺193" },
+      { label: "Nitelikli form oranı", value: "%62" },
+      { label: "Bütçenin bittiği saat", value: "~14:00" },
+    ],
+    impact: "Haftada ~6 ek form, form başı maliyet ₺230'un altında kalır.", risk: "düşük", confidence: 79, budgetTo: 520, marginalCpa: 230,
+  },
+  {
+    id: "n2", platform: "meta", campaignId: "m1", kind: "durdur",
+    title: "\"Form · reklam hesabı denetimi\" reklamını durdur",
+    why: "10 günde ₺2.400 harcadı, 3 form getirdi; üçü de bütçesi olmayan bireysel başvuru.",
+    evidence: [
+      { label: "Harcama (10 gün)", value: "₺2.400" },
+      { label: "Form", value: "3 (nitelikli 0)" },
+      { label: "CTR", value: "%0,6 (set ort. %1,9)" },
+    ],
+    impact: "Bütçe SEO ön analizi formuna kayar, nitelikli form başı maliyet ~%15 düşer.", risk: "düşük", confidence: 88,
+  },
+  {
+    id: "n3", platform: "meta", campaignId: "m2", kind: "hedefleme",
+    title: "Yeniden pazarlamada kariyer sayfası ziyaretçilerini hariç tut",
+    why: "Yeniden pazarlama kitlesinin %27'si yalnızca /kariyer/ sayfasını gezmiş; bu kişiler hizmet değil iş arıyor.",
+    evidence: [
+      { label: "Kariyer ziyaretçisi payı", value: "%27" },
+      { label: "Bu gruptan gelen teklif isteği", value: "0" },
+    ],
+    impact: "Aynı bütçeyle ~4 ek teklif isteği.", risk: "düşük", confidence: 74,
+  },
+  {
+    id: "n4", platform: "meta", campaignId: "m2", kind: "kreatif",
+    title: "En çok kaydedilen SEO ipuçları carousel'inden vaka reklamı üret",
+    why: "Instagram'daki \"SEO'da 3 hızlı kazanım\" carousel'i %3,8 kaydetme oranı aldı; reklamda hiç denenmedi.",
+    evidence: [{ label: "Organik kaydetme oranı", value: "%3,8" }],
+    impact: "A/B testi: 7 gün, ₺1.000 test bütçesi.", risk: "düşük", confidence: 63,
+  },
+  {
+    id: "n5", platform: "google", campaignId: "g1", kind: "anahtar kelime",
+    title: "SEO aramasında 11 bilgi amaçlı terimi negatif ekle",
+    why: "\"seo nedir\", \"seo dersi\", \"seo kursu\" gibi terimler 30 günde ₺1.320 harcadı, form getirmedi.",
+    evidence: [
+      { label: "Boşa harcama (30 gün)", value: "₺1.320" },
+      { label: "Terim sayısı", value: "11" },
+    ],
+    impact: "Aylık ~₺1.300 tasarruf.", risk: "düşük", confidence: 92,
+  },
+  {
+    id: "n6", platform: "google", campaignId: "g1", kind: "teklif",
+    title: "SEO hizmeti aramasında hedef EBM'yi ₺240'tan ₺280'e çıkar",
+    why: "Gösterim payının %41'i sıralama yüzünden kaçıyor. Bir SEO sözleşmesinin ortalama değeri ₺45.000; ₺280 form maliyeti hâlâ çok kârlı.",
+    evidence: [
+      { label: "Kaybedilen gösterim payı (sıralama)", value: "%41" },
+      { label: "Gerçekleşen EBM", value: "₺276" },
+    ],
+    impact: "Ayda ~8 ek form.", risk: "orta", confidence: 70,
+  },
+  {
+    id: "n7", platform: "google", campaignId: "g3", kind: "bütçe",
+    title: "Google Ads yönetimi kampanyasının bütçesini artır",
+    why: "\"Bütçe kısıtlı\" uyarısı 6 gündür açık; form başı maliyet ₺245 ile hedefin altında.",
+    evidence: [
+      { label: "Form başı maliyet (30 gün)", value: "₺245" },
+      { label: "\"Bütçe kısıtlı\" durumu", value: "6 gün" },
+    ],
+    impact: "Haftada ~2 ek form.", risk: "düşük", confidence: 76, budgetTo: 320, marginalCpa: 290,
+  },
+];
 
 export type Ga4Data = {
   channels: { channel: string; sessions: number; conversions: number; revenue: number; change: number }[];
@@ -266,7 +428,30 @@ export type Ga4Data = {
   insights: { title: string; detail: string; target: CenterTab }[];
 };
 
-export function ga4Overview(): Ga4Data {
+export function ga4Overview(brand: Brand): Ga4Data {
+  if (isLeadBrand(brand)) {
+    return {
+      channels: [
+        { channel: "Organik arama", sessions: 6200, conversions: 58, revenue: 0, change: 18 },
+        { channel: "Ücretli arama (Google Ads)", sessions: 2900, conversions: 67, revenue: 0, change: 9 },
+        { channel: "Ücretli sosyal (Meta)", sessions: 3400, conversions: 60, revenue: 0, change: 12 },
+        { channel: "Doğrudan", sessions: 2100, conversions: 19, revenue: 0, change: -4 },
+        { channel: "Organik sosyal", sessions: 1300, conversions: 7, revenue: 0, change: 24 },
+        { channel: "Yönlendirme", sessions: 640, conversions: 9, revenue: 0, change: 6 },
+      ],
+      pages: [
+        { path: "/ucretsiz-seo-analizi/", sessions: 3100, conversionRate: 5.8 },
+        { path: "/hizmetler/seo/", sessions: 2600, conversionRate: 2.4 },
+        { path: "/hizmetler/performans-pazarlama/", sessions: 1700, conversionRate: 1.9 },
+        { path: "/blog/seo-nedir/", sessions: 4200, conversionRate: 0.3 },
+      ],
+      insights: [
+        { title: "Meta trafiğinin mobil form oranı düşük", detail: "Meta'dan gelen mobil oturumların form doldurma oranı %1,2, masaüstünün yarısı. Form mobilde 9 alan istiyor; 5'e indirmek önerilir.", target: "meta" },
+        { title: "Blog trafiği forma dönmüyor", detail: "/blog/seo-nedir/ en çok trafik alan sayfa ama form oranı %0,3. Yazı içine ön analiz formu koymak ve bilgi amaçlı aramaları reklamdan çıkarmak önerilir.", target: "google" },
+        { title: "Ön analiz sayfası en verimli açılış sayfası", detail: "/ucretsiz-seo-analizi/ form oranı %5,8, hizmet sayfalarının iki katından fazla. Arama reklamlarını bu sayfaya yönlendirmek önerilir.", target: "google" },
+      ],
+    };
+  }
   return {
     channels: [
       { channel: "Organik arama", sessions: 18400, conversions: 212, revenue: 286000, change: 14 },
@@ -287,5 +472,61 @@ export function ga4Overview(): Ga4Data {
       { title: "/kampanya/ sayfası reklam trafiğini kaçırıyor", detail: "Ücretli trafiğin %21'i bu sayfaya iniyor, dönüşüm oranı %1,1. Reklamları ürün sayfalarına yönlendirmek önerilir.", target: "google" },
       { title: "E-posta en verimli kanal", detail: "Oturum başı gelir ₺32, ortalamanın iki katı. Yeniden pazarlama kitlesine e-posta abonelerini eklemek önerilir.", target: "meta" },
     ],
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Yeni kampanya sihirbazının markaya göre taslağı.
+
+export type WizardProfile = {
+  name: string;
+  objective: string;
+  url: string;
+  budget: number;
+  ages: string;
+  location: string;
+  audience: string;
+  exclude: string;
+  headline: string;
+  text: string;
+  /** Sohbetteki gerekçeler. */
+  budgetNote: string;
+  audienceNote: string;
+  creativeNote: string;
+};
+
+export function wizardProfile(brand: Brand, platform: AdPlatform): WizardProfile {
+  const site = brand.website.replace(/\/$/, "");
+  if (isLeadBrand(brand)) {
+    return {
+      name: `${brand.name} · Ücretsiz SEO ön analizi`,
+      objective: "Potansiyel müşteri",
+      url: `${site}/ucretsiz-seo-analizi/`,
+      budget: 400,
+      ages: "28-55",
+      location: "Türkiye · İstanbul, Ankara, İzmir +%20",
+      audience: platform === "google" ? "seo ajansı, seo danışmanlığı, seo hizmeti, teknik seo" : "İşletme sahipleri, pazarlama yöneticileri + site ziyaretçilerine benzer kitle %1",
+      exclude: platform === "google" ? "seo nedir, seo dersi, seo kursu, ücretsiz seo aracı, staj" : "Son 90 günde form dolduranlar, /kariyer/ ziyaretçileri",
+      headline: "Sitenizin SEO Ön Analizi Ücretsiz",
+      text: "Uzman ekibimiz sitenizi inceler, 48 saat içinde öncelikli 10 iyileştirmeyi raporlar.",
+      budgetNote: "Hesapta form başı maliyet ₺190-250 arasında. Haftada ~15 form için günlük ₺400 öneriyorum; ilk 7 gün dönüşüm başı maliyet hedefi koymadan başlayalım.",
+      audienceNote: "Nitelikli formların %68'i 28-55 yaştan ve %61'i İstanbul, Ankara, İzmir'den geliyor. Son 90 günde form dolduranları ve kariyer sayfası ziyaretçilerini hariç tutmayı öneriyorum.",
+      creativeNote: "Kreatif olarak Stüdyo'daki \"SEO'da 3 hızlı kazanım\" carousel'ini öneririm; organikte en çok kaydedilen içerik.",
+    };
+  }
+  return {
+    name: `${brand.name} · Yılbaşı satış`,
+    objective: "Satış",
+    url: `${site}/${brand.slug === "ornek-moda" ? "kis-koleksiyonu" : "kampanya"}/`,
+    budget: 600,
+    ages: "25-44",
+    location: "Türkiye · İstanbul, Ankara, İzmir +%20",
+    audience: platform === "google" ? "kış montu, yün triko, kaban, yılbaşı hediye" : "Siteyi ziyaret edenler + benzer kitle %1",
+    exclude: platform === "google" ? "ücretsiz, ikinci el, nasıl yapılır, dikiş, kalıp" : "Son 30 günde satın alanlar",
+    headline: "Kışa Hazır: Yılbaşına Özel %20 İndirim",
+    text: "Yeni sezon ürünler 24 saatte kargoda. Yılbaşına kadar %20 indirim.",
+    budgetNote: "Öğrenme aşamasını geçmek için haftada ~50 dönüşüm gerekiyor. Dönüşüm başı ~₺290 ile günlük ₺600 öneriyorum; daha azı öğrenmeyi uzatır. İlk 7 gün hedef ROAS koymadan hacim stratejisiyle başlayalım.",
+    audienceNote: "Satışların %71'i 25-44 yaştan, %58'i İstanbul, Ankara ve İzmir'den geliyor. Bu üç şehre %20 teklif artışı ve son 30 günde satın alanları hariç tutmayı öneriyorum.",
+    creativeNote: "Kreatif olarak Stüdyo'daki \"kış kombin\" carousel'ini öneririm; organikte en çok kaydedilen içerik.",
   };
 }

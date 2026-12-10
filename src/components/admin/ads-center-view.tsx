@@ -4,7 +4,7 @@ import { AdsWorkspace } from "@/components/admin/ads-center";
 import { nf } from "@/components/portal/charts";
 import { ConnectButton } from "@/components/portal/connect";
 import { Card, Pill, Table, Td } from "@/components/portal/ui";
-import { AD_PLATFORM_LABEL, adCampaigns, adProposals, ga4Overview, type CenterTab } from "@/lib/portal/ads-center";
+import { AD_PLATFORM_LABEL, adCampaigns, adProposals, ga4Overview, isLeadBrand, wizardProfile, type CenterTab } from "@/lib/portal/ads-center";
 import { capFor } from "@/lib/portal/ops";
 import type { Brand } from "@/lib/portal/sample";
 import { cn } from "@/lib/utils";
@@ -58,7 +58,7 @@ export function AdsCenterView({ brand, tab, hrefFor, proposal = null }: { brand:
           <ConnectButton provider={conn.key} label={conn.label} initial="off" admin />
         </div>
       ) : tab === "ga4" ? (
-        <Ga4View hrefFor={hrefFor} />
+        <Ga4View brand={brand} hrefFor={hrefFor} />
       ) : (
         <PlatformView brand={brand} platform={tab} proposal={proposal} />
       )}
@@ -69,16 +69,17 @@ export function AdsCenterView({ brand, tab, hrefFor, proposal = null }: { brand:
 function PlatformView({ brand, platform, proposal }: { brand: Brand; platform: "google" | "meta"; proposal: string | null }) {
   const c = capFor(brand.slug);
   const list = adCampaigns(brand, platform);
+  const lead = isLeadBrand(brand);
   const spend = list.reduce((t, c) => t + c.spend, 0);
   const revenue = list.reduce((t, c) => t + c.revenue, 0);
   const conv = list.reduce((t, c) => t + c.conversions, 0);
   const active = list.filter((c) => c.status === "active");
   const kpis = [
     ["Harcama (30 gün)", money(spend)],
-    ["Gelir", money(revenue)],
+    [lead ? "Tahmini talep değeri" : "Gelir", money(revenue)],
     ["ROAS", (revenue / spend).toLocaleString("tr-TR", { maximumFractionDigits: 2 })],
-    ["Dönüşüm", nf.format(conv)],
-    ["Dönüşüm başı", money(spend / conv)],
+    [lead ? "Form" : "Dönüşüm", nf.format(conv)],
+    [lead ? "Form başı maliyet" : "Dönüşüm başı", money(spend / conv)],
     ["Aktif kampanya", `${active.length} / ${list.length}`],
   ];
   return (
@@ -107,13 +108,14 @@ function PlatformView({ brand, platform, proposal }: { brand: Brand; platform: "
           </div>
         ))}
       </div>
-      <AdsWorkspace platform={platform} campaigns={list} proposals={adProposals(brand, platform)} brandName={brand.name} initialProposal={proposal} cap={c ? { cap: c.cap, projected: c.projected } : null} />
+      <AdsWorkspace platform={platform} campaigns={list} proposals={adProposals(brand, platform)} brandName={brand.name} wizard={wizardProfile(brand, platform)} initialProposal={proposal} cap={c ? { cap: c.cap, projected: c.projected } : null} />
     </>
   );
 }
 
-function Ga4View({ hrefFor }: { hrefFor: (t: CenterTab) => string }) {
-  const g = ga4Overview();
+function Ga4View({ brand, hrefFor }: { brand: Brand; hrefFor: (t: CenterTab) => string }) {
+  const g = ga4Overview(brand);
+  const lead = g.channels.every((c) => c.revenue === 0);
   return (
     <>
       <p className="rounded-xl border bg-card px-4 py-3 text-sm text-muted-foreground">
@@ -121,13 +123,13 @@ function Ga4View({ hrefFor }: { hrefFor: (t: CenterTab) => string }) {
       </p>
       <div className="grid gap-4 xl:grid-cols-[1fr_380px]">
         <Card title="Kanallara göre, son 30 gün">
-          <Table head={["Kanal", "Oturum", "Dönüşüm", "Gelir", "Değişim"]}>
+          <Table head={lead ? ["Kanal", "Oturum", "Form", "Değişim"] : ["Kanal", "Oturum", "Dönüşüm", "Gelir", "Değişim"]}>
             {g.channels.map((c) => (
               <tr key={c.channel}>
                 <Td first className="font-medium">{c.channel}</Td>
                 <Td>{nf.format(c.sessions)}</Td>
                 <Td>{nf.format(c.conversions)}</Td>
-                <Td>{money(c.revenue)}</Td>
+                {lead ? null : <Td>{money(c.revenue)}</Td>}
                 <Td className={c.change >= 0 ? "text-good" : "text-bad"}>{c.change >= 0 ? "+" : ""}%{c.change}</Td>
               </tr>
             ))}
@@ -150,7 +152,7 @@ function Ga4View({ hrefFor }: { hrefFor: (t: CenterTab) => string }) {
         </Card>
       </div>
       <Card title="Reklam trafiğinin indiği sayfalar">
-        <Table head={["Sayfa", "Oturum", "Dönüşüm oranı"]}>
+        <Table head={["Sayfa", "Oturum", lead ? "Form oranı" : "Dönüşüm oranı"]}>
           {g.pages.map((p) => (
             <tr key={p.path}>
               <Td first className="font-mono text-xs">{p.path}</Td>

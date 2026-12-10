@@ -582,13 +582,81 @@ export function contentCalendar(): CalendarItem[] {
   ];
 }
 
-export type Report = { month: string; title: string; summary: string };
+export type ReportMetric = { area: ModuleKey; label: string; value: string; change: string; good: boolean };
+export type Report = {
+  key: string;
+  month: string;
+  title: string;
+  summary: string;
+  note: string;
+  metrics: ReportMetric[];
+  done: { title: string; date: string }[];
+};
 
 export function reports(): Report[] {
   return [
-    { month: "Kasım 2026", title: "Kasım SEO raporu", summary: "Organik tıklama %14 arttı, 2 yeni sorgu ilk 3'e girdi." },
-    { month: "Ekim 2026", title: "Ekim SEO raporu", summary: "Teknik denetim bulgularının %80'i kapandı." },
-    { month: "Eylül 2026", title: "Eylül SEO raporu", summary: "Blog takvimi başladı, 4 yazı yayında." },
+    {
+      key: "2026-11", month: "Kasım 2026", title: "Kasım raporu", summary: "Organik tıklama %14 arttı, 2 yeni sorgu ilk 3'e girdi.",
+      note: "Organik tıklamalar büyümeye devam ediyor. Fiyat sayfasındaki düşüş için içerik güncellemesi Aralık'ın önceliği. Instagram'da reels, carousel'in iki katı erişim alıyor; Aralık'ta reels payını artırıyoruz.",
+      metrics: [
+        { area: "seo", label: "Organik tıklama", value: "4.820", change: "+%14", good: true },
+        { area: "seo", label: "Ortalama sıra", value: "11,8", change: "önceki 13,1", good: true },
+        { area: "social", label: "Erişim", value: "38.400", change: "+%9", good: true },
+        { area: "performance", label: "Reklamdan gelen talep", value: "52", change: "+%6", good: true },
+      ],
+      done: [
+        { title: "Aylık rapor ve strateji görüşmesi", date: "2026-11-25" },
+        { title: "3 yönlendirme zinciri tek adıma indirildi", date: "2026-11-28" },
+        { title: "14 sayfanın meta başlığı güncellendi", date: "2026-11-20" },
+        { title: "Kasım içerik takvimi: 12 gönderi yayında", date: "2026-11-30" },
+      ],
+    },
+    {
+      key: "2026-10", month: "Ekim 2026", title: "Ekim raporu", summary: "Teknik denetim bulgularının %80'i kapandı.",
+      note: "Ekim'de teknik altyapıya odaklandık: denetimde çıkan 25 bulgunun 20'si kapandı. Sitenin taranması hızlandı; yeni içeriklerin indekslenme süresi 9 günden 4 güne indi.",
+      metrics: [
+        { area: "seo", label: "Organik tıklama", value: "4.230", change: "+%7", good: true },
+        { area: "seo", label: "Kapanan teknik bulgu", value: "20 / 25", change: "%80", good: true },
+        { area: "social", label: "Erişim", value: "35.200", change: "−%3", good: false },
+        { area: "performance", label: "Reklamdan gelen talep", value: "49", change: "+%11", good: true },
+      ],
+      done: [
+        { title: "Teknik SEO denetimi tamamlandı", date: "2026-10-08" },
+        { title: "Kırık 37 iç link düzeltildi", date: "2026-10-15" },
+        { title: "Site haritası yeniden oluşturuldu", date: "2026-10-16" },
+        { title: "Reklam hesaplarında dönüşüm takibi yenilendi", date: "2026-10-22" },
+      ],
+    },
+    {
+      key: "2026-09", month: "Eylül 2026", title: "Eylül raporu", summary: "Blog takvimi başladı, 4 yazı yayında.",
+      note: "İlk ayda hesapları devraldık, ölçümü kurduk ve blog takvimini başlattık. 4 yazı yayında; ikisi ilk 20'ye girdi.",
+      metrics: [
+        { area: "seo", label: "Organik tıklama", value: "3.950", change: "başlangıç", good: true },
+        { area: "seo", label: "Yayınlanan yazı", value: "4", change: "plan 4", good: true },
+        { area: "social", label: "Erişim", value: "36.300", change: "başlangıç", good: true },
+        { area: "performance", label: "Reklamdan gelen talep", value: "44", change: "başlangıç", good: true },
+      ],
+      done: [
+        { title: "Search Console ve GA4 bağlandı", date: "2026-09-03" },
+        { title: "Anahtar kelime ve rakip analizi", date: "2026-09-10" },
+        { title: "Blog takvimi başladı: 4 yazı", date: "2026-09-29" },
+      ],
+    },
+  ];
+}
+
+// ---------------------------------------------------------------------------
+// Destek
+
+export type SupportTicket = { id: string; subject: string; date: string; status: "open" | "answered" | "closed"; last: string };
+
+export const REPRESENTATIVE = { name: "Selin Karaca", title: "Müşteri temsilciniz", email: "selin@nolimitra.com", phone: "0212 000 00 00", hours: "Hafta içi 09:00-18:00" };
+
+export function supportTickets(): SupportTicket[] {
+  return [
+    { id: "t3", subject: "Yılbaşı kampanyası için görsel isteği", date: "2026-12-09", status: "answered", last: "Görseller 12 Aralık'ta onayınıza gelecek." },
+    { id: "t2", subject: "Fatura adresi değişikliği", date: "2026-12-02", status: "open", last: "Talebiniz alındı, muhasebeye iletildi." },
+    { id: "t1", subject: "Search Console erişimi", date: "2026-11-18", status: "closed", last: "Erişim verildi, bağlantı çalışıyor." },
   ];
 }
 
