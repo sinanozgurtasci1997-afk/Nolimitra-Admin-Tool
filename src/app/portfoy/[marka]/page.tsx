@@ -4,6 +4,8 @@ import { Suspense } from "react";
 import { connection } from "next/server";
 import { Eye } from "lucide-react";
 import { Gate, PageFallback } from "@/components/bits";
+import { BudgetCapEditor } from "@/components/admin/budget-cap";
+import { capFor } from "@/lib/portal/ops";
 import { ModuleSwitches } from "@/components/admin/module-switches";
 import { ConnectButton } from "@/components/portal/connect";
 import { ConnectionPill } from "@/components/portal/connections";
@@ -44,6 +46,7 @@ async function BrandPage({ params, searchParams }: { params: Promise<{ marka: st
   const brand = brandBySlug(marka);
   if (!brand) notFound();
   const result = await withDesk(async () => true);
+  const cap = capFor(brand.slug);
   if (!result.viewer) return <Gate />;
   const kpis = [
     ...(brand.modules.seo ? [seoKpis(brand)[0]] : []),
@@ -111,6 +114,7 @@ async function BrandPage({ params, searchParams }: { params: Promise<{ marka: st
           <h2 className="mb-4 text-sm font-semibold">Modüller</h2>
           <ModuleSwitches initial={brand.modules} />
         </section>
+        {cap ? <BudgetCapEditor cap={cap.cap} spent={cap.spent} projected={cap.projected} /> : null}
         <section className="rounded-2xl border bg-card p-5">
           <h2 className="mb-4 text-sm font-semibold">Portal kullanıcıları</h2>
           <ul className="divide-y">

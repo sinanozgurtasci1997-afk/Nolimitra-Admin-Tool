@@ -43,6 +43,26 @@ function Stepper({ value, onChange, step = 50, min = 0 }: { value: number; onCha
   );
 }
 
+type Cap = { cap: number; projected: number } | null;
+const DAYS_LEFT = 23; // örnek veride ayın 8'i
+
+/** Günlük bütçe değişikliğinin ay sonu tahminine etkisi; tavanı aşıyorsa uyarı metni döner. */
+function capWarning(cap: Cap, deltaPerDay: number): string | null {
+  if (!cap || deltaPerDay <= 0) return null;
+  const next = cap.projected + deltaPerDay * DAYS_LEFT;
+  if (next <= cap.cap) return null;
+  return `Bu artışla ay sonu tahmini ${money(next)} olur; aylık tavan ${money(cap.cap)}. Onay için tavanı değiştirme yetkisi gerekir.`;
+}
+
+function CapNote({ text }: { text: string | null }) {
+  if (!text) return null;
+  return (
+    <p className="mt-2 flex gap-1.5 rounded-lg bg-bad/10 p-2 text-xs text-bad">
+      <TriangleAlert className="size-3.5 shrink-0" aria-hidden="true" /> {text}
+    </p>
+  );
+}
+
 function StatusPill({ status }: { status: AdCampaign["status"] }) {
   return <Pill tone={status === "active" ? "good" : status === "paused" ? "warn" : "muted"}>{status === "active" ? "Aktif" : status === "paused" ? "Durduruldu" : "Taslak"}</Pill>;
 }
@@ -50,11 +70,11 @@ function StatusPill({ status }: { status: AdCampaign["status"] }) {
 // ---------------------------------------------------------------------------
 // Kampanyalar ve öneriler tek bileşende: bir öneriyi uygulamak kampanyanın durumunu da değiştirir.
 
-export function AdsWorkspace({ platform, campaigns, proposals, brandName }: { platform: AdPlatform; campaigns: AdCampaign[]; proposals: AdProposal[]; brandName: string }) {
+export function AdsWorkspace({ platform, campaigns, proposals, brandName, initialProposal = null, cap = null }: { platform: AdPlatform; campaigns: AdCampaign[]; proposals: AdProposal[]; brandName: string; initialProposal?: string | null; cap?: { cap: number; projected: number } | null }) {
   const [over, setOver] = useState<Record<string, Override>>({});
   const [log, setLog] = useState<LogEntry[]>([]);
   const [openCampaign, setOpenCampaign] = useState<string | null>(null);
-  const [openProposal, setOpenProposal] = useState<string | null>(null);
+  const [openProposal, setOpenProposal] = useState<string | null>(initialProposal);
   const [decided, setDecided] = useState<Record<string, string>>({});
   const [wizard, setWizard] = useState(false);
 
@@ -220,6 +240,7 @@ export function AdsWorkspace({ platform, campaigns, proposals, brandName }: { pl
           key={campaign.id}
           campaign={campaign}
           label={label}
+          cap={cap}
           proposals={open.filter((p) => p.campaignId === campaign.id)}
           onClose={() => setOpenCampaign(null)}
           onOpenProposal={(id) => {
@@ -236,6 +257,7 @@ export function AdsWorkspace({ platform, campaigns, proposals, brandName }: { pl
           proposal={proposal}
           campaign={proposalCampaign}
           label={label}
+          cap={cap}
           onClose={() => setOpenProposal(null)}
           onDecide={(result, patch, text) => {
             setDecided((prev) => ({ ...prev, [proposal.id]: result }));
@@ -255,6 +277,7 @@ export function AdsWorkspace({ platform, campaigns, proposals, brandName }: { pl
 function CampaignModal({
   campaign: c,
   label,
+  cap,
   proposals,
   onClose,
   onOpenProposal,
@@ -262,6 +285,7 @@ function CampaignModal({
 }: {
   campaign: AdCampaign;
   label: string;
+  cap: Cap;
   proposals: AdProposal[];
   onClose: () => void;
   onOpenProposal: (id: string) => void;
@@ -382,6 +406,7 @@ function CampaignModal({
                 <TriangleAlert className="size-3.5 shrink-0" aria-hidden="true" /> %20&apos;den büyük değişiklik öğrenme sürecini sıfırlayabilir.
               </p>
             ) : null}
+            <CapNote text={capWarning(cap, delta)} />
           </div>
           <div className="rounded-xl border p-4 text-sm">
             <h3 className="font-semibold">Ayarlar</h3>
@@ -415,12 +440,14 @@ function ProposalModal({
   proposal: p,
   campaign: c,
   label,
+  cap,
   onClose,
   onDecide,
 }: {
   proposal: AdProposal;
   campaign: AdCampaign;
   label: string;
+  cap: Cap;
   onClose: () => void;
   onDecide: (result: string, patch: Override | null, text: string) => void;
 }) {
@@ -534,6 +561,7 @@ function ProposalModal({
               <div className="mt-3">
                 <Stepper value={budget} onChange={setBudget} />
               </div>
+              <CapNote text={capWarning(cap, delta)} />
             </div>
           ) : null}
 

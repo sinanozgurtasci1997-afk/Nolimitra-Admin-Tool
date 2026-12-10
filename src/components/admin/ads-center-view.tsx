@@ -5,6 +5,7 @@ import { nf } from "@/components/portal/charts";
 import { ConnectButton } from "@/components/portal/connect";
 import { Card, Pill, Table, Td } from "@/components/portal/ui";
 import { AD_PLATFORM_LABEL, adCampaigns, adProposals, ga4Overview, type CenterTab } from "@/lib/portal/ads-center";
+import { capFor } from "@/lib/portal/ops";
 import type { Brand } from "@/lib/portal/sample";
 import { cn } from "@/lib/utils";
 
@@ -22,7 +23,7 @@ export function parseTab(v: string | string[] | undefined): CenterTab {
 }
 
 /** Bir markanın reklam görünümü: Google Ads, Meta Ads ve GA4 ayrı sekmelerde. hrefFor: sekme bağlantısını üretir. */
-export function AdsCenterView({ brand, tab, hrefFor }: { brand: Brand; tab: CenterTab; hrefFor: (t: CenterTab) => string }) {
+export function AdsCenterView({ brand, tab, hrefFor, proposal = null }: { brand: Brand; tab: CenterTab; hrefFor: (t: CenterTab) => string; proposal?: string | null }) {
   const tabs: CenterTab[] = ["meta", "google", "ga4"];
   const conn = brand.connections.find((c) => c.key === (tab === "google" ? "google_ads" : tab === "meta" ? "meta_ads" : "ga4"));
   return (
@@ -59,13 +60,14 @@ export function AdsCenterView({ brand, tab, hrefFor }: { brand: Brand; tab: Cent
       ) : tab === "ga4" ? (
         <Ga4View hrefFor={hrefFor} />
       ) : (
-        <PlatformView brand={brand} platform={tab} />
+        <PlatformView brand={brand} platform={tab} proposal={proposal} />
       )}
     </div>
   );
 }
 
-function PlatformView({ brand, platform }: { brand: Brand; platform: "google" | "meta" }) {
+function PlatformView({ brand, platform, proposal }: { brand: Brand; platform: "google" | "meta"; proposal: string | null }) {
+  const c = capFor(brand.slug);
   const list = adCampaigns(brand, platform);
   const spend = list.reduce((t, c) => t + c.spend, 0);
   const revenue = list.reduce((t, c) => t + c.revenue, 0);
@@ -81,6 +83,22 @@ function PlatformView({ brand, platform }: { brand: Brand; platform: "google" | 
   ];
   return (
     <>
+      {c ? (
+        <div className={cn("flex flex-wrap items-center gap-4 rounded-2xl border bg-card p-4", c.level === "over" && "border-bad/40", c.level === "warn" && "border-warn/60")}>
+          <div className="min-w-48">
+            <p className="text-xs text-muted-foreground">Aralık reklam bütçesi · tüm platformlar</p>
+            <p className="text-sm">
+              <span className="font-bold tabular-nums">{money(c.spent)}</span> harcandı · tahmini ay sonu <span className="font-bold tabular-nums">{money(c.projected)}</span> / tavan {money(c.cap)}
+            </p>
+          </div>
+          <div className="relative h-2.5 min-w-40 flex-1 overflow-hidden rounded-full bg-muted">
+            <div className="absolute inset-y-0 left-0 rounded-full bg-primary" style={{ width: `${Math.min((c.spent / c.cap) * 100, 100)}%` }} />
+            <div className={cn("absolute inset-y-0 rounded-r-full opacity-40", c.level === "ok" ? "bg-primary" : c.level === "warn" ? "bg-warn" : "bg-bad")} style={{ left: `${Math.min((c.spent / c.cap) * 100, 100)}%`, width: `${Math.max(Math.min(((c.projected - c.spent) / c.cap) * 100, 100 - (c.spent / c.cap) * 100), 0)}%` }} />
+          </div>
+          <Pill tone={c.level === "ok" ? "good" : c.level === "warn" ? "warn" : "bad"}>{c.level === "ok" ? `Tavanın %${Math.round(c.ratio * 100)}'i` : c.level === "warn" ? "Tavana yaklaşıyor" : "Tavanı aşacak"}</Pill>
+          <Link href={`/portfoy/${brand.slug}`} className="text-xs text-primary hover:underline">Tavanı düzenle</Link>
+        </div>
+      ) : null}
       <div className="grid gap-3 sm:grid-cols-3 xl:grid-cols-6">
         {kpis.map(([k, v]) => (
           <div key={k} className="rounded-2xl border bg-card p-4">
@@ -89,7 +107,7 @@ function PlatformView({ brand, platform }: { brand: Brand; platform: "google" | 
           </div>
         ))}
       </div>
-      <AdsWorkspace platform={platform} campaigns={list} proposals={adProposals(brand, platform)} brandName={brand.name} />
+      <AdsWorkspace platform={platform} campaigns={list} proposals={adProposals(brand, platform)} brandName={brand.name} initialProposal={proposal} cap={c ? { cap: c.cap, projected: c.projected } : null} />
     </>
   );
 }

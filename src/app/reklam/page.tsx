@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 export const instant = false;
 export const metadata = { title: "Reklam merkezi" };
 
-type Search = Promise<{ marka?: string; platform?: string }>;
+type Search = Promise<{ marka?: string; platform?: string; oneri?: string }>;
 
 export default function Page({ searchParams }: { searchParams: Search }) {
   return (
@@ -33,7 +33,7 @@ async function Center({ searchParams }: { searchParams: Search }) {
   await connection();
   const result = await withDesk(async () => true);
   if (!result.viewer) return <Gate />;
-  const { marka, platform } = await searchParams;
+  const { marka, platform, oneri } = await searchParams;
   const brands = BRANDS.filter((b) => b.modules.performance);
   const brand = brands.find((b) => b.slug === marka) ?? brands[0];
   const tab = parseTab(platform);
@@ -59,7 +59,7 @@ async function Center({ searchParams }: { searchParams: Search }) {
           {brand.name} marka sayfası →
         </Link>
       </div>
-      <AdsCenterView brand={brand} tab={tab} hrefFor={(t) => `/reklam?marka=${brand.slug}&platform=${t}`} />
+      <AdsCenterView brand={brand} tab={tab} proposal={oneri ?? null} hrefFor={(t) => `/reklam?marka=${brand.slug}&platform=${t}`} />
     </div>
   );
 }

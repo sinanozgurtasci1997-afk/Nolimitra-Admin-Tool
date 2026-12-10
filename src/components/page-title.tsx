@@ -17,7 +17,10 @@ const PAGES: Record<string, string> = {
   "/baglantilar": "Bağlantılar",
   "/portfoy": "Portföy",
   "/reklam": "Reklam merkezi",
-  "/onaylar": "Onaylar",
+  "/onaylar": "Onay kuyruğu",
+  "/gecmis": "Değişiklik geçmişi",
+  "/uyarilar": "Uyarılar",
+  "/yetkiler": "Roller ve yetkiler",
 };
 
 export function TitleProvider({ children }: { children: ReactNode }) {

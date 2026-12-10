@@ -9,6 +9,9 @@ import {
   Eye,
   FileSignature,
   Gauge,
+  BellRing,
+  History,
+  ShieldCheck,
   KanbanSquare,
   LayoutDashboard,
   Link2,
@@ -45,6 +48,14 @@ const groups = [
       { href: "/reklam", label: "Reklam merkezi", icon: Megaphone },
       { href: "/onaylar", label: "Onaylar", icon: CheckCheck },
       { href: "/portal", label: "Müşteri portalı", icon: Eye },
+    ],
+  },
+  {
+    title: "Yönetim",
+    items: [
+      { href: "/gecmis", label: "Değişiklik geçmişi", icon: History },
+      { href: "/uyarilar", label: "Uyarılar", icon: BellRing },
+      { href: "/yetkiler", label: "Roller ve yetkiler", icon: ShieldCheck },
     ],
   },
 ];

@@ -7,6 +7,7 @@ import { Sparkline } from "@/components/portal/charts";
 import { withDesk } from "@/lib/gate";
 import { portfolio } from "@/lib/portal/portfolio";
 import { PLATFORM_LABEL } from "@/lib/portal/sample";
+import { capFor } from "@/lib/portal/ops";
 import { cn } from "@/lib/utils";
 
 export const instant = false;
@@ -111,6 +112,25 @@ async function PortfolioTable() {
                   ),
                 )}
               </div>
+
+              {(() => {
+                const cap = capFor(r.brand.slug);
+                if (!cap) return null;
+                const pct = Math.min((cap.spent / cap.cap) * 100, 100);
+                return (
+                  <Link href={`/reklam?marka=${r.brand.slug}`} className="grid gap-1 text-xs">
+                    <span className="flex justify-between text-muted-foreground">
+                      <span>Bütçe tavanı ₺{cap.cap.toLocaleString("tr-TR")}</span>
+                      <span className={cn("tabular-nums", cap.level === "over" ? "font-semibold text-bad" : cap.level === "warn" ? "font-semibold text-warn-ink" : "")}>
+                        Ay sonu tahmini %{Math.round(cap.ratio * 100)}
+                      </span>
+                    </span>
+                    <span className="relative h-1.5 overflow-hidden rounded-full bg-muted">
+                      <span className={cn("absolute inset-y-0 left-0", cap.level === "over" ? "bg-bad" : cap.level === "warn" ? "bg-warn" : "bg-primary")} style={{ width: `${pct}%` }} />
+                    </span>
+                  </Link>
+                );
+              })()}
 
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t pt-3 text-xs text-muted-foreground">
                 <span><span className="font-semibold text-foreground">{r.openTasks}</span> açık iş</span>
