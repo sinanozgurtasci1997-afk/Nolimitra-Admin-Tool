@@ -11,6 +11,7 @@ function badgeFor(tile: Tile, brand: Brand): { kind: "count"; value: number; lab
     return broken ? { kind: "dot", label: `${broken} bağlantı ilgi bekliyor` } : null;
   }
   if (tile.key === "sosyal" && brand.modules.social) return { kind: "count", value: 3, label: "3 taslak onayınızı bekliyor" };
+  if (tile.key === "isler") return { kind: "count", value: 2, label: "2 soru yanıtınızı bekliyor" };
   if (tile.key === "raporlar") return { kind: "count", value: 1, label: "1 yeni rapor" };
   return null;
 }
@@ -29,7 +30,7 @@ export default async function PortalHome({ params }: { params: Promise<{ marka: 
         <h1 className="mt-1 text-3xl font-bold tracking-tight md:text-4xl">{brand.name} için hangi alana bakıyoruz?</h1>
       </div>
 
-      <ul className="grid grid-cols-2 gap-x-6 gap-y-8 sm:grid-cols-3 lg:grid-cols-6">
+      <ul className="grid grid-cols-2 gap-x-6 gap-y-8 sm:grid-cols-3 lg:grid-cols-7">
         {TILES.map((tile) => {
           const locked = tile.module ? !brand.modules[tile.module] : false;
           const badge = locked ? null : badgeFor(tile, brand);

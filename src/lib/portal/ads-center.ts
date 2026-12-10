@@ -47,6 +47,49 @@ export type AdProposal = {
   budgetTo?: number;
   /** Bütçedeki her ek liranın getirmesi beklenen dönüşüm oranı (azalan getiri). */
   marginalCpa?: number;
+  /** Uzun gerekçe: AI'nın ne gördüğü, neden şimdi, alternatifler, riskler. */
+  story?: { title: string; text: string }[];
+};
+
+const STORIES: Record<string, { title: string; text: string }[]> = {
+  s1: [
+    { title: "Ne gördük", text: "Sepeti terk edenlere giden kampanya son 14 günde her harcanan 1 liraya 6,1 lira gelir getirdi. Bu, hesabın ortalamasının (4,2) belirgin üstünde. Aynı dönemde bir kişi reklamı ortalama 2,3 kez gördü; 4'ün altındaki frekans, kitlenin reklamdan henüz bıkmadığını gösterir." },
+    { title: "Sorun ne", text: "Günlük bütçe her gün 11:00 civarında bitiyor. Saatlik veriye göre siparişlerin %58'i 12:00-23:00 arasında geliyor. Yani en çok satış yapılan saatlerde reklam hiç görünmüyor; Meta bunu \"bütçe nedeniyle kaçan gösterim payı %34\" olarak raporluyor." },
+    { title: "Neden şimdi", text: "Yılbaşı alışverişi 15 Aralık'tan itibaren hızlanıyor. Geçen yıl aynı dönemde sepet terk sayısı %41 arttı. Bütçe artışının öğrenme aşamasını tetiklememesi için değişikliği %33 ile sınırlı tuttuk (₺450 → ₺600); Meta %20-30 üstü artışlarda öğrenmeye yeniden girebiliyor." },
+    { title: "Alternatifler", text: "Bütçeyi geniş kitle kampanyasından aktarmak da mümkün, ama o kampanya yeni müşteri getiriyor ve kesmek gelecek ayın yeniden pazarlama havuzunu küçültür. Gösterimi gün içine yaymak (dayparting) ise Meta'da yalnızca ömür boyu bütçede çalışıyor." },
+    { title: "Riskler ve izleme", text: "Ek her lira, mevcut ortalamadan biraz daha pahalı dönüşüm getirir (azalan getiri). 7 gün boyunca ROAS 5'in, frekans 3'ün altında kalıyor mu izleyeceğiz. İkisinden biri aşılırsa bütçe otomatik olarak eski haline dönmesi için uyarı gelir." },
+  ],
+  s2: [
+    { title: "Ne gördük", text: "\"Video 2 · kış kombin\" son 7 günde ₺3.120 harcadı ve 1 satış getirdi. Aynı reklam setindeki diğer iki reklam aynı sürede 9 ve 7 satış getirdi. Tıklama oranı %0,4; setin ortalaması %1,3." },
+    { title: "Neden oluyor", text: "Videonun ilk 3 saniyesinde ürün görünmüyor; izleyenlerin %81'i ilk 3 saniyede geçiyor. Meta yine de bu reklama bütçe vermeye devam ediyor çünkü gösterim başı maliyeti ucuz; ama ucuz gösterim satışa dönmüyor." },
+    { title: "Alternatifler", text: "Videonun ilk saniyelerini yeniden kurgulamak da bir seçenek; Stüdyo'da 2 dakikada yeni versiyon hazırlanabilir. Önerimiz önce durdurmak, yeni kurguyu ayrı bir test olarak eklemek." },
+    { title: "Riskler ve izleme", text: "Risk düşük: durdurulan reklamın getirdiği tek satış diğer reklamlarla kolayca karşılanır. Durdurmanın ardından 3 gün setin sipariş başı maliyetini izleyeceğiz." },
+  ],
+  s3: [
+    { title: "Ne gördük", text: "Geniş kitle kampanyasında 45 yaş ve üstü kullanıcılar harcamanın %22'sini alıyor ama satışların yalnızca %6'sını getiriyor. Bu grupta sipariş başı maliyet ₺1.460, 25-44 yaşta ₺310." },
+    { title: "Neden önemli", text: "Meta'nın otomatik dağıtımı bu yaş grubunu ucuz gösterim nedeniyle seçiyor. Mağazanın ürün fiyat aralığı ve görsel dili 25-44'e hitap ediyor; GA4'te de 45+ ziyaretçilerin dönüşüm oranı %0,7 (ortalama %2,4)." },
+    { title: "Riskler", text: "Orta risk: kitleyi daraltmak gösterim maliyetini %8-12 artırabilir ve 45+ hediye alışverişi yapanları kaçırabilir. Bu yüzden önce 7 günlük test olarak uygulamanızı öneriyoruz." },
+  ],
+  s4: [
+    { title: "Ne gördük", text: "Instagram'daki \"kış kombin\" carousel'i organikte %4,1 kaydetme oranına ulaştı; hesabın ortalaması %1,2. Bu içerik hiç reklam olarak denenmedi." },
+    { title: "Öneri", text: "Carousel'in ilk karesini değiştirerek 3 varyasyon üretip yeniden pazarlama setinde 7 günlük A/B testi yapmak. Kazanan varyasyon mevcut reklamların yerine geçer." },
+    { title: "Maliyet", text: "Test bütçesi ₺1.500. Kazanan reklam %15 daha iyi tıklama oranı getirirse yeniden pazarlama kampanyasının sipariş başı maliyeti ~₺20 düşer." },
+  ],
+  s5: [
+    { title: "Ne gördük", text: "Marka dışı arama kampanyasında gösterimlerin %38'i bütçe yüzünden değil, sıralama yüzünden kaçıyor. Hedef ROAS %400 ama gerçekleşen 4,6; yani sistem hedefi tutturmak için açık artırmalara çok temkinli giriyor." },
+    { title: "Neden şimdi", text: "Aralık'ta rakiplerin teklifleri arttı (ortalama tıklama başı maliyet +%14). Hedef sabit kaldıkça kampanya giderek daha az açık artırmaya giriyor." },
+    { title: "Riskler", text: "ROAS 3,8 civarına inebilir; bu yine kârlılık eşiğinin (2,8) üstünde. 14 gün sonra tekrar değerlendirip hedefi %375'e çekmeyi önereceğiz." },
+  ],
+  s6: [
+    { title: "Ne gördük", text: "Arama terimleri raporunda 14 terim 30 günde ₺1.940 harcadı ve hiç dönüşüm getirmedi: \"ücretsiz\", \"ikinci el\", \"nasıl dikilir\", \"kalıp\" gibi. Bu aramalar satın alma niyeti taşımıyor." },
+    { title: "Öneri", text: "Hepsini kampanya düzeyinde tam eşleme negatif olarak eklemek. Liste ekte; istediğiniz terimi çıkarabilirsiniz." },
+    { title: "Riskler", text: "Çok düşük: bu terimlerin hiçbiri son 90 günde dönüşüm getirmedi." },
+  ],
+  s7: [
+    { title: "Ne gördük", text: "Performance Max kampanyası 30 günde 4,5 ROAS ile çalışıyor ve 9 gündür \"bütçe kısıtlı\" uyarısı veriyor. Google'ın tahmini, bütçe ₺1.000 olursa günde ~2 ek satış." },
+    { title: "Neden şimdi", text: "Alışveriş reklamlarında yılbaşı talebi 15 Aralık'tan sonra zirve yapıyor; geçen yıl bu dönemde dönüşümler %52 arttı." },
+    { title: "Riskler ve izleme", text: "Bütçe tavanına dikkat: bu artış ay sonu tahminini yükseltir. 7 gün boyunca ROAS'ın 4'ün üstünde kalmasını izleyeceğiz." },
+  ],
 };
 
 function rng(seed: number) {
@@ -214,7 +257,7 @@ export function adProposals(brand: Brand, platform: AdPlatform): AdProposal[] {
       impact: "Günde ~2 ek satış.", risk: "düşük", confidence: 77, budgetTo: 1000, marginalCpa: 380,
     },
   ];
-  return all.filter((s) => s.platform === platform && brand.slug.length > 0);
+  return all.filter((s) => s.platform === platform && brand.slug.length > 0).map((s) => ({ ...s, story: STORIES[s.id] }));
 }
 
 export type Ga4Data = {

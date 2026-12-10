@@ -17,7 +17,7 @@ export default function Page() {
   return (
     <div className="grid gap-6">
       <div>
-        <p className="text-[11px] uppercase tracking-[0.16em] text-muted-foreground">Müşteri portalı</p>
+        <p className="text-xs uppercase tracking-[0.16em] text-muted-foreground">Müşteri portalı</p>
         <h1 className="font-heading text-4xl tracking-tight">Portföy</h1>
         <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
           Çalıştığımız bütün markalar, son 28 gün. Dikkat isteyen markalar başta: kopan bağlantı ya da %10&apos;dan fazla organik düşüş.
@@ -100,14 +100,14 @@ async function PortfolioTable() {
                 {metrics.map((m) =>
                   m.on ? (
                     <Link key={m.key} href={m.href} className="grid gap-1 rounded-xl bg-muted/60 p-2.5 hover:bg-muted">
-                      <span className="text-[11px] text-muted-foreground">{m.label}</span>
+                      <span className="text-xs text-muted-foreground">{m.label}</span>
                       <span className={cn("text-sm font-bold tabular-nums", m.tone)}>{m.value}</span>
                       {m.trend ? <Sparkline points={m.trend} /> : null}
                     </Link>
                   ) : (
                     <div key={m.key} className="grid content-center gap-1 rounded-xl border border-dashed p-2.5 text-center">
-                      <span className="text-[11px] text-muted-foreground">{m.label}</span>
-                      <span className="text-[11px] text-muted-foreground">kapalı</span>
+                      <span className="text-xs text-muted-foreground">{m.label}</span>
+                      <span className="text-xs text-muted-foreground">kapalı</span>
                     </div>
                   ),
                 )}

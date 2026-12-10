@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
+import { AiChat, type AiReply } from "@/components/admin/ai-chat";
 import { ArrowRight, Check, ChevronRight, Minus, Pause, Play, Plus, Sparkles, TriangleAlert } from "lucide-react";
 import { Modal } from "@/components/portal/detail";
 import { TrendChart, nf } from "@/components/portal/charts";
@@ -221,7 +222,7 @@ export function AdsWorkspace({ platform, campaigns, proposals, brandName, initia
               <span className="flex flex-wrap items-center gap-1.5">
                 <Pill tone="info">{p.kind}</Pill>
                 <Pill tone={p.risk === "orta" ? "warn" : "good"}>risk {p.risk}</Pill>
-                <span className="ml-auto text-[11px] text-muted-foreground tabular-nums">güven %{p.confidence}</span>
+                <span className="ml-auto text-xs text-muted-foreground tabular-nums">güven %{p.confidence}</span>
               </span>
               <span className="text-sm font-semibold">{p.title}</span>
               <span className="truncate text-xs text-muted-foreground">{c?.name}</span>
@@ -344,7 +345,7 @@ function CampaignModal({
               ["Dönüşüm", nf.format(c.conversions)],
             ].map(([k, v]) => (
               <div key={k} className="rounded-xl bg-muted p-3">
-                <dt className="text-[11px] text-muted-foreground">{k}</dt>
+                <dt className="text-xs text-muted-foreground">{k}</dt>
                 <dd className="mt-0.5 font-bold tabular-nums">{v}</dd>
               </div>
             ))}
@@ -457,6 +458,8 @@ function ProposalModal({
   const [note, setNote] = useState("");
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState("Marka stratejisine uymuyor");
+  const [side, setSide] = useState<"apply" | "chat">("apply");
+  const [confirming, setConfirming] = useState(false);
   const cpa = c.spend / Math.max(c.conversions, 1);
   const aov = c.revenue / Math.max(c.conversions, 1);
   const delta = budget - c.dailyBudget;
@@ -478,6 +481,28 @@ function ProposalModal({
     }
   }
 
+  const story = p.story ?? [{ title: "Ne gördük", text: p.why }];
+  const summary =
+    p.kind === "bütçe"
+      ? `${c.name} günlük bütçesi ${money(c.dailyBudget)} → ${money(mode === "test" ? Math.round(c.dailyBudget + delta / 2) : budget)}`
+      : pausedGroup
+        ? `${c.name} › ${pausedGroup.name} durdurulacak`
+        : `"${p.title}" uygulanacak`;
+
+  function chatAnswer(q: string): AiReply {
+    const t = q.toLocaleLowerCase("tr");
+    const find = (k: string) => story.find((x) => x.title.toLocaleLowerCase("tr").includes(k))?.text;
+    if (t.includes("risk")) return { text: find("risk") ?? `Risk seviyesi ${p.risk}. ${p.impact} 7 gün boyunca sonuçları izleyip sapma olursa size uyarı göndereceğim.` };
+    if (t.includes("alternatif") || t.includes("başka")) return { text: find("alternatif") ?? "Bu değişikliği önce 7 günlük test olarak uygulayabiliriz; sonuç beklentinin altında kalırsa otomatik olarak eski haline döner.", actions: [{ label: "Test olarak ayarla", run: () => { setMode("test"); setSide("apply"); } }] };
+    if (p.kind === "bütçe" && (t.includes("az") || t.includes("düşük") || t.includes("yarı") || t.includes("temkin"))) {
+      const mid = Math.round((c.dailyBudget + (p.budgetTo ?? c.dailyBudget)) / 2 / 10) * 10;
+      return { text: `Daha temkinli bir adım: ${money(mid)}. Ek dönüşüm yaklaşık yarıya iner ama öğrenme aşamasına girme riski neredeyse sıfır olur. Bir hafta sonra sonuçlara göre ikinci adımı öneririm.`, actions: [{ label: `Bütçeyi ${money(mid)} yap`, run: () => { setBudget(mid); setSide("apply"); } }] };
+    }
+    if (t.includes("müşteri")) return { text: "Uyguladığınızda değişiklik müşterinin Performans sayfasında \"Bu ay yaptıklarımız\" altında kısa bir açıklamayla görünür. Uzman notu yazarsanız o not da rapora eklenir." };
+    if (t.includes("neden") || t.includes("emin")) return { text: `${story[0].text}\n\nGüvenim %${p.confidence}: son 30 günün verisi ve hesabın geçmiş benzer değişikliklerine dayanıyor.` };
+    return { text: `Bu öneri ${c.name} kampanyası için. Kısaca: ${p.why} Beklenen etki: ${p.impact}\n\nBütçeyi, uygulama şeklini ya da zamanlamayı birlikte değiştirebiliriz.` };
+  }
+
   return (
     <Modal
       open
@@ -485,7 +510,19 @@ function ProposalModal({
       title={p.title}
       subtitle={`${label} · ${c.name} · AI güveni %${p.confidence}`}
       footer={
-        rejecting ? (
+        confirming ? (
+          <>
+            <p className="mr-auto text-sm">
+              <span className="font-semibold">{summary}</span> <span className="text-muted-foreground">({modeLabel}). {label} hesabına gönderilsin mi?</span>
+            </p>
+            <button type="button" onClick={() => setConfirming(false)} className="h-9 rounded-xl px-3 text-sm text-muted-foreground hover:bg-muted">
+              Geri dön
+            </button>
+            <button type="button" onClick={apply} className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary/90">
+              <Check className="size-4" aria-hidden="true" /> Evet, gönder
+            </button>
+          </>
+        ) : rejecting ? (
           <>
             <label className="mr-auto flex items-center gap-2 text-sm">
               Neden:
@@ -511,7 +548,7 @@ function ProposalModal({
             <button type="button" onClick={() => setRejecting(true)} className="h-9 rounded-xl px-3 text-sm text-muted-foreground hover:bg-muted">
               Reddet…
             </button>
-            <button type="button" onClick={apply} className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary/90">
+            <button type="button" onClick={() => setConfirming(true)} className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary/90">
               <Check className="size-4" aria-hidden="true" /> {mode === "plan" ? "Planla" : mode === "test" ? "Test olarak uygula" : "Onayla ve uygula"}
             </button>
           </>
@@ -520,14 +557,24 @@ function ProposalModal({
     >
       <div className="grid gap-6 p-6 lg:grid-cols-[1fr_360px]">
         <div className="grid content-start gap-6">
-          <section>
-            <h3 className="text-xs font-semibold text-muted-foreground uppercase">Neden öneriyor</h3>
-            <p className="mt-1.5 text-sm leading-6">{p.why}</p>
+          <section className="grid gap-4">
+            <h3 className="text-base font-semibold">Neden öneriyor</h3>
+            <ol className="grid gap-4">
+              {story.map((x, i) => (
+                <li key={x.title} className="flex gap-3">
+                  <span className="grid size-6 shrink-0 place-items-center rounded-full bg-primary/10 text-xs font-bold text-primary">{i + 1}</span>
+                  <div>
+                    <p className="text-sm font-semibold">{x.title}</p>
+                    <p className="mt-0.5 text-sm leading-6 text-foreground/80">{x.text}</p>
+                  </div>
+                </li>
+              ))}
+            </ol>
           </section>
           <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             {p.evidence.map((e) => (
               <div key={e.label} className="rounded-xl bg-muted p-3">
-                <dt className="text-[11px] leading-4 text-muted-foreground">{e.label}</dt>
+                <dt className="text-xs leading-4 text-muted-foreground">{e.label}</dt>
                 <dd className="mt-1 font-bold tabular-nums">{e.value}</dd>
               </div>
             ))}
@@ -542,7 +589,7 @@ function ProposalModal({
                 ["ROAS", ratio(c.revenue / Math.max(c.spend, 1))],
               ].map(([k, v]) => (
                 <div key={k}>
-                  <p className="text-[11px] text-muted-foreground">{k}</p>
+                  <p className="text-xs text-muted-foreground">{k}</p>
                   <p className="font-semibold tabular-nums">{v}</p>
                 </div>
               ))}
@@ -553,7 +600,24 @@ function ProposalModal({
           </section>
         </div>
 
-        <aside className="grid content-start gap-4">
+        <aside className="flex min-h-0 flex-col gap-4">
+          <div className="grid grid-cols-2 gap-1 rounded-xl bg-muted p-1">
+            {([["apply", "Uygula"], ["chat", "AI ile konuş"]] as const).map(([k, l]) => (
+              <button key={k} type="button" onClick={() => setSide(k)} className={cn("inline-flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-sm", side === k ? "bg-card font-semibold shadow-sm" : "text-muted-foreground")}>
+                {k === "chat" ? <Sparkles className="size-3.5 text-primary" /> : null}
+                {l}
+              </button>
+            ))}
+          </div>
+          {side === "chat" ? (
+            <AiChat
+              className="h-[520px] rounded-xl border"
+              intro={{ text: `Bu öneriyi birlikte inceleyelim. Gerekçeyi, riskleri ya da alternatifleri sorabilirsin; istersen bütçeyi ve uygulama şeklini sohbetten değiştiririm.` }}
+              quick={p.kind === "bütçe" ? ["Riskler neler?", "Daha temkinli artıralım", "Müşteri bunu görecek mi?"] : ["Riskler neler?", "Alternatif var mı?", "Neden eminsin?"]}
+              answer={chatAnswer}
+            />
+          ) : (
+          <div className="grid content-start gap-4">
           {p.kind === "bütçe" ? (
             <div className="rounded-xl border p-4">
               <h3 className="text-sm font-semibold">Yeni günlük bütçe</h3>
@@ -583,7 +647,7 @@ function ProposalModal({
             ) : (
               <p className="mt-2 text-sm leading-6">{p.impact}</p>
             )}
-            <p className="mt-2 text-[11px] text-muted-foreground">Tahmin; son 30 günün verisi ve azalan getiri varsayımıyla hesaplanır.</p>
+            <p className="mt-2 text-xs text-muted-foreground">Tahmin; son 30 günün verisi ve azalan getiri varsayımıyla hesaplanır.</p>
           </div>
 
           <fieldset className="grid gap-2 rounded-xl border p-4">
@@ -605,6 +669,8 @@ function ProposalModal({
             <span className="text-xs font-semibold text-muted-foreground">Uzman notu (müşteri raporuna da düşer)</span>
             <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} className="rounded-xl border bg-background px-3 py-2 text-sm" placeholder="Örn. hafta sonu kampanyası öncesi artırıyoruz" />
           </label>
+          </div>
+          )}
         </aside>
       </div>
     </Modal>
@@ -626,9 +692,17 @@ const BIDS: Record<AdPlatform, string[]> = {
   meta: ["En yüksek hacim", "Dönüşüm başı maliyet hedefi", "ROAS hedefi", "Teklif sınırı"],
 };
 
+function FieldLabel({ ai, children }: { ai: boolean; children: ReactNode }) {
+  return (
+    <span className="flex items-center text-sm font-medium">
+      {children}
+      {ai ? <span className="ml-1.5 rounded bg-primary/10 px-1 text-[10px] font-semibold text-primary">AI</span> : null}
+    </span>
+  );
+}
+
 function NewCampaignWizard({ open, onClose, platform, brandName, onCreate }: { open: boolean; onClose: () => void; platform: AdPlatform; brandName: string; onCreate: (text: string) => void }) {
-  const [step, setStep] = useState(0);
-  const [f, setF] = useState({
+  const blank = {
     name: `${brandName} · Yılbaşı satış`,
     objective: "Satış",
     type: TYPES[platform][0],
@@ -637,52 +711,85 @@ function NewCampaignWizard({ open, onClose, platform, brandName, onCreate }: { o
     end: "2026-12-31",
     bid: BIDS[platform][0],
     location: "Türkiye",
-    ages: "25-44",
-    audience: platform === "google" ? "kış montu, yün triko, kaban" : "Siteyi ziyaret edenler + benzer kitle %1",
-    exclude: platform === "google" ? "ücretsiz, ikinci el, nasıl yapılır" : "Son 30 günde satın alanlar",
+    ages: "18-65+",
+    audience: "",
+    exclude: "",
     headline: "",
     text: "",
     url: "https://nolimitra.com/kis-koleksiyonu/",
-  });
-  const set = (k: keyof typeof f, v: string | number) => setF((prev) => ({ ...prev, [k]: v }));
-
-  const ai: Record<number, { text: string; apply?: () => void }[]> = {
-    0: [
-      { text: `Son 90 günde ${platform === "google" ? "Performance Max" : "Advantage+ alışveriş"} en düşük dönüşüm başı maliyeti verdi. Satış amacı için bu türü öneriyorum.`, apply: () => set("type", TYPES[platform][platform === "google" ? 1 : 0]) },
-    ],
-    1: [
-      { text: "Öğrenme aşamasını geçmek için haftada ~50 dönüşüm gerekiyor. Dönüşüm başı ₺290 ile günlük ₺600 önerilir; daha azı öğrenmeyi uzatır.", apply: () => set("budget", 600) },
-      { text: "Yılbaşı haftası (22-31 Aralık) için başlangıçtan itibaren hedef ROAS koymayın; ilk 7 gün hacim stratejisi.", apply: () => set("bid", BIDS[platform][0]) },
-    ],
-    2: [
-      { text: "Satışların %71'i 25-44 yaş, %58'i İstanbul, Ankara, İzmir'den. Bu üç şehre %20 teklif artışı öneriyorum." },
-      { text: platform === "google" ? "Mevcut kampanyada boşa harcayan 14 terimi negatif olarak ekleyin." : "Son 30 günde satın alanları hariç tutun; yeniden pazarlama kampanyası onları zaten kapsıyor.", apply: () => set("exclude", platform === "google" ? "ücretsiz, ikinci el, nasıl yapılır, dikiş, kalıp" : "Son 30 günde satın alanlar") },
-    ],
-    3: [
-      { text: "Başlık önerisi: \"Kışa Hazır: Yılbaşına Özel %20 İndirim\"", apply: () => set("headline", "Kışa Hazır: Yılbaşına Özel %20 İndirim") },
-      { text: "Metin önerisi: \"Yeni sezon montlar ve trikolar, 24 saatte kargoda. Yılbaşına kadar %20 indirim.\"", apply: () => set("text", "Yeni sezon montlar ve trikolar, 24 saatte kargoda. Yılbaşına kadar %20 indirim.") },
-      { text: "Kreatif: Stüdyo'daki \"kış kombin\" carousel'i organikte en çok kaydedildi; reklam olarak kullanın." },
-    ],
-    4: [],
+  };
+  type Form = typeof blank;
+  type Key = keyof Form;
+  const [step, setStep] = useState(0);
+  const [f, setF] = useState(blank);
+  const [aiKeys, setAiKeys] = useState<Set<Key>>(new Set());
+  const [checked, setChecked] = useState(false);
+  const set = (k: Key, v: string | number) => {
+    setF((prev) => ({ ...prev, [k]: v }));
+    setAiKeys((prev) => {
+      const n = new Set(prev);
+      n.delete(k);
+      return n;
+    });
+  };
+  const fill = (patch: Partial<Form>) => {
+    setF((prev) => ({ ...prev, ...patch }));
+    setAiKeys((prev) => new Set([...prev, ...(Object.keys(patch) as Key[])]));
   };
 
+  const draft: Partial<Form> = {
+    objective: "Satış",
+    type: TYPES[platform][platform === "google" ? 1 : 0],
+    budget: 600,
+    bid: BIDS[platform][0],
+    location: "Türkiye · İstanbul, Ankara, İzmir +%20",
+    ages: "25-44",
+    audience: platform === "google" ? "kış montu, yün triko, kaban, yılbaşı hediye" : "Siteyi ziyaret edenler + benzer kitle %1",
+    exclude: platform === "google" ? "ücretsiz, ikinci el, nasıl yapılır, dikiş, kalıp" : "Son 30 günde satın alanlar",
+    headline: "Kışa Hazır: Yılbaşına Özel %20 İndirim",
+    text: "Yeni sezon montlar ve trikolar, 24 saatte kargoda. Yılbaşına kadar %20 indirim.",
+  };
+
+  function answer(q: string): AiReply {
+    const t = q.toLocaleLowerCase("tr");
+    if (t.includes("taslak") || t.includes("doldur") || t.includes("hepsi")) {
+      return {
+        text: `Hesabın son 90 gününe göre bir taslak hazırladım:\n• ${draft.type}, satış amacı\n• Günlük ${money(600)}, ilk hafta hacim stratejisi\n• 25-44 yaş, üç büyük şehre %20 artış\n• Başlık ve metin önerisi\n\nForma işlersem adım adım kontrol edip ilerlersin; hiçbir şey hesaba gitmez.`,
+        actions: [{ label: "Taslağı forma işle", run: () => { fill(draft); setStep(0); } }],
+      };
+    }
+    if (t.includes("bütçe") || t.includes("ne kadar")) {
+      return { text: "Öğrenme aşamasını geçmek için haftada ~50 dönüşüm gerekiyor. Dönüşüm başı ~₺290 ile günlük ₺600 öneriyorum; daha azı öğrenmeyi uzatır. İlk 7 gün hedef ROAS koymadan hacim stratejisiyle başlayalım.", actions: [{ label: "Bütçe ve teklifi forma işle", run: () => { fill({ budget: 600, bid: BIDS[platform][0] }); setStep(1); } }] };
+    }
+    if (t.includes("hedef") || t.includes("kitle") || t.includes("kim")) {
+      return { text: "Satışların %71'i 25-44 yaştan, %58'i İstanbul, Ankara ve İzmir'den geliyor. Bu üç şehre %20 teklif artışı ve son 30 günde satın alanları hariç tutmayı öneriyorum.", actions: [{ label: "Hedeflemeyi forma işle", run: () => { fill({ ages: draft.ages, location: draft.location, audience: draft.audience, exclude: draft.exclude }); setStep(2); } }] };
+    }
+    if (t.includes("başlık") || t.includes("metin") || t.includes("reklam")) {
+      return { text: "Başlık: \"Kışa Hazır: Yılbaşına Özel %20 İndirim\"\nMetin: \"Yeni sezon montlar ve trikolar, 24 saatte kargoda. Yılbaşına kadar %20 indirim.\"\n\nKreatif olarak Stüdyo'daki \"kış kombin\" carousel'ini öneririm; organikte en çok kaydedilen içerik.", actions: [{ label: "Metinleri forma işle", run: () => { fill({ headline: draft.headline, text: draft.text }); setStep(3); } }] };
+    }
+    if (t.includes("tür") || t.includes("amaç")) {
+      return { text: `Son 90 günde ${draft.type} en düşük dönüşüm başı maliyeti verdi. Satış amacı için bu türü öneriyorum.`, actions: [{ label: "Türü forma işle", run: () => { fill({ objective: "Satış", type: draft.type }); setStep(0); } }] };
+    }
+    return { text: "Bunu not aldım. Bütçe, hedefleme, kampanya türü ya da reklam metni hakkında sorabilirsin; önerimi forma işleyebilirim, sen de kontrol edip ilerlersin." };
+  }
+
   const checks = [
-    { ok: true, text: platform === "google" ? "Google Ads dönüşüm etiketi aktif (son 24 saatte 38 olay)" : "Meta pikseli ve Conversions API aktif (son 24 saatte 41 olay)" },
-    { ok: f.budget >= 500, text: `Bütçe öğrenme için ${f.budget >= 500 ? "yeterli" : "düşük: en az ₺500 önerilir"}` },
+    { ok: true, text: platform === "google" ? "Google Ads dönüşüm etiketi aktif" : "Meta pikseli ve Conversions API aktif" },
+    { ok: f.budget >= 500, text: f.budget >= 500 ? "Bütçe öğrenme için yeterli" : "Bütçe düşük: en az ₺500 önerilir" },
+    { ok: Boolean(f.audience), text: f.audience ? "Hedefleme tanımlı" : "Hedefleme eksik" },
     { ok: Boolean(f.headline && f.text), text: f.headline && f.text ? "Başlık ve metin hazır" : "Başlık ve metin eksik" },
-    { ok: true, text: "Hedef URL çalışıyor, UTM etiketleri otomatik eklenecek" },
     { ok: !/garanti|en iyi|%100/i.test(f.text + f.headline), text: "Reklam politikası ön kontrolü" },
   ];
-  const ready = checks.every((c) => c.ok);
+  const ready = checks.every((c) => c.ok) && checked;
+  const quick = [["Taslağı sen doldur", "Kampanya türü ne olsun?"], ["Bütçe ne kadar olmalı?"], ["Kimi hedefleyelim?"], ["Başlık ve metin yaz"], ["Taslağı sen doldur"]][step];
 
-  const input = "h-9 w-full rounded-lg border bg-background px-3 text-sm";
-
+  const input = (k: Key) => cn("h-10 w-full rounded-lg border bg-background px-3 text-sm", aiKeys.has(k) && "border-primary/50 bg-primary/5");
   return (
     <Modal
       open={open}
       onClose={onClose}
       title={`Yeni ${AD_PLATFORM_LABEL[platform]} kampanyası`}
-      subtitle="AI her adımda öneri sunar. Kampanya hesapta duraklatılmış olarak açılır; yayına almak ayrı bir onaydır."
+      subtitle="Kampanya hesapta duraklatılmış açılır."
       footer={
         <>
           <button type="button" onClick={() => (step ? setStep(step - 1) : onClose())} className="mr-auto h-9 rounded-xl px-3 text-sm text-muted-foreground hover:bg-muted">
@@ -690,7 +797,7 @@ function NewCampaignWizard({ open, onClose, platform, brandName, onCreate }: { o
           </button>
           {step < STEPS.length - 1 ? (
             <button type="button" onClick={() => setStep(step + 1)} className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary/90">
-              Devam <ArrowRight className="size-4" aria-hidden="true" />
+              {STEPS[step + 1]} adımına geç <ArrowRight className="size-4" aria-hidden="true" />
             </button>
           ) : (
             <button
@@ -699,6 +806,7 @@ function NewCampaignWizard({ open, onClose, platform, brandName, onCreate }: { o
               onClick={() => {
                 onCreate(`Yeni kampanya "${f.name}" (${f.type}, günlük ${money(f.budget)}) duraklatılmış olarak oluşturulacak`);
                 setStep(0);
+                setChecked(false);
                 onClose();
               }}
               className="h-9 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-40"
@@ -709,134 +817,147 @@ function NewCampaignWizard({ open, onClose, platform, brandName, onCreate }: { o
         </>
       }
     >
-      <div className="grid h-full lg:grid-cols-[200px_1fr_320px]">
-        <ol className="flex gap-1 overflow-x-auto border-b p-3 lg:block lg:border-r lg:border-b-0 lg:p-4">
-          {STEPS.map((s, i) => (
-            <li key={s}>
-              <button type="button" onClick={() => setStep(i)} className={cn("flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm", i === step ? "bg-primary/10 font-semibold text-primary" : "text-muted-foreground hover:bg-muted")}>
-                <span className={cn("grid size-5 place-items-center rounded-full text-[11px] font-semibold", i < step ? "bg-good text-white" : i === step ? "bg-primary text-primary-foreground" : "bg-muted")}>{i < step ? <Check className="size-3" /> : i + 1}</span>
-                {s}
-              </button>
-            </li>
-          ))}
-        </ol>
-
-        <div className="grid content-start gap-4 p-6">
-          {step === 0 ? (
-            <>
-              <label className="grid gap-1 text-sm">Kampanya adı<input className={input} value={f.name} onChange={(e) => set("name", e.target.value)} /></label>
-              <div className="grid gap-1.5 text-sm">
-                Amaç
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                  {["Satış", "Potansiyel müşteri", "Trafik", "Bilinirlik"].map((o) => (
-                    <button key={o} type="button" onClick={() => set("objective", o)} className={cn("rounded-xl border px-3 py-3 text-sm", f.objective === o ? "border-primary bg-primary/5 font-semibold text-primary" : "hover:bg-muted")}>
-                      {o}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <label className="grid gap-1 text-sm">
-                Kampanya türü
-                <select className={input} value={f.type} onChange={(e) => set("type", e.target.value)}>
-                  {TYPES[platform].map((t) => <option key={t}>{t}</option>)}
-                </select>
-              </label>
-            </>
-          ) : null}
-          {step === 1 ? (
-            <>
-              <div className="grid gap-1 text-sm">
-                Günlük bütçe
-                <Stepper value={f.budget} onChange={(v) => set("budget", v)} />
-                <span className="text-xs text-muted-foreground">Aylık en fazla ~{money(f.budget * 30.4)}</span>
-              </div>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <label className="grid gap-1 text-sm">Başlangıç<input type="date" className={input} value={f.start} onChange={(e) => set("start", e.target.value)} /></label>
-                <label className="grid gap-1 text-sm">Bitiş<input type="date" className={input} value={f.end} onChange={(e) => set("end", e.target.value)} /></label>
-              </div>
-              <label className="grid gap-1 text-sm">
-                Teklif stratejisi
-                <select className={input} value={f.bid} onChange={(e) => set("bid", e.target.value)}>
-                  {BIDS[platform].map((t) => <option key={t}>{t}</option>)}
-                </select>
-              </label>
-            </>
-          ) : null}
-          {step === 2 ? (
-            <>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <label className="grid gap-1 text-sm">Konum<input className={input} value={f.location} onChange={(e) => set("location", e.target.value)} /></label>
-                <label className="grid gap-1 text-sm">Yaş<input className={input} value={f.ages} onChange={(e) => set("ages", e.target.value)} /></label>
-              </div>
-              <label className="grid gap-1 text-sm">{platform === "google" ? "Anahtar kelimeler" : "Kitle"}<input className={input} value={f.audience} onChange={(e) => set("audience", e.target.value)} /></label>
-              <label className="grid gap-1 text-sm">{platform === "google" ? "Negatif anahtar kelimeler" : "Hariç tutulanlar"}<input className={input} value={f.exclude} onChange={(e) => set("exclude", e.target.value)} /></label>
-            </>
-          ) : null}
-          {step === 3 ? (
-            <>
-              <div className="grid gap-1.5 text-sm">
-                Kreatifler
-                <div className="flex gap-2">
-                  {[30, 250, 160].map((h, i) => (
-                    <span key={h} className="relative aspect-[4/5] w-20 rounded-lg" style={{ background: `linear-gradient(135deg, oklch(0.8 0.09 ${h}), oklch(0.56 0.14 ${(h + 40) % 360}))` }}>
-                      <span className="absolute bottom-1 left-1 rounded bg-black/40 px-1 text-[9px] text-white">Stüdyo {i + 1}</span>
-                    </span>
-                  ))}
-                  <span className="grid aspect-[4/5] w-20 place-items-center rounded-lg border border-dashed text-xs text-muted-foreground">+ Ekle</span>
-                </div>
-              </div>
-              <label className="grid gap-1 text-sm">Başlık<input className={input} value={f.headline} onChange={(e) => set("headline", e.target.value)} placeholder="AI önerisini sağdan kullanabilirsiniz" /></label>
-              <label className="grid gap-1 text-sm">Metin<textarea className="rounded-lg border bg-background px-3 py-2 text-sm" rows={3} value={f.text} onChange={(e) => set("text", e.target.value)} /></label>
-              <label className="grid gap-1 text-sm">Hedef URL<input className={input} value={f.url} onChange={(e) => set("url", e.target.value)} /></label>
-            </>
-          ) : null}
-          {step === 4 ? (
-            <>
-              <dl className="grid gap-2 rounded-xl border p-4 text-sm sm:grid-cols-2">
-                {[
-                  ["Ad", f.name],
-                  ["Tür / amaç", `${f.type} · ${f.objective}`],
-                  ["Bütçe", `${money(f.budget)} / gün · ${f.start} – ${f.end}`],
-                  ["Teklif", f.bid],
-                  ["Hedefleme", `${f.location} · ${f.ages} · ${f.audience}`],
-                  ["Hariç", f.exclude],
-                  ["Başlık", f.headline || "–"],
-                  ["URL", f.url],
-                ].map(([k, v]) => (
-                  <div key={k}>
-                    <dt className="text-[11px] text-muted-foreground">{k}</dt>
-                    <dd className="font-medium">{v}</dd>
-                  </div>
-                ))}
-              </dl>
-              <ul className="grid gap-1.5">
-                {checks.map((c) => (
-                  <li key={c.text} className="flex items-center gap-2 text-sm">
-                    {c.ok ? <Check className="size-4 text-good" aria-label="uygun" /> : <TriangleAlert className="size-4 text-bad" aria-label="eksik" />}
-                    <span className={c.ok ? "" : "font-medium text-bad"}>{c.text}</span>
-                  </li>
-                ))}
-              </ul>
-            </>
-          ) : null}
-        </div>
-
-        <aside className="grid content-start gap-3 border-t bg-muted/40 p-5 lg:border-t-0 lg:border-l">
-          <h3 className="flex items-center gap-1.5 text-sm font-semibold">
-            <Sparkles className="size-4 text-primary" aria-hidden="true" /> AI önerileri
-          </h3>
-          {(ai[step] ?? []).map((s) => (
-            <div key={s.text} className="grid gap-2 rounded-xl border bg-card p-3 text-sm leading-5">
-              {s.text}
-              {s.apply ? (
-                <button type="button" onClick={s.apply} className="w-fit rounded-lg bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary hover:bg-primary/15">
-                  Uygula
-                </button>
-              ) : null}
-            </div>
-          ))}
-          {step === 4 ? <p className="text-sm text-muted-foreground">Oluşturulan kampanya hesapta duraklatılmış bekler. Yayına alma ve sonraki optimizasyonlar bu panelden yapılır.</p> : null}
+      <div className="grid h-full min-h-0 lg:grid-cols-[360px_1fr]">
+        <aside className="flex min-h-0 flex-col border-b bg-muted/30 lg:border-r lg:border-b-0">
+          <p className="flex items-center gap-1.5 border-b px-4 py-3 text-sm font-semibold">
+            <Sparkles className="size-4 text-primary" aria-hidden="true" /> AI ile kur
+          </p>
+          <AiChat
+            className="min-h-0 flex-1"
+            intro={{ text: `Merhaba. ${brandName} için ${AD_PLATFORM_LABEL[platform]} kampanyasını birlikte kuralım. İstersen hesabın verisine göre bütün formu ben doldurayım; sen her adımı kontrol edip ilerlersin.`, actions: [{ label: "Taslağı forma işle", run: () => { fill(draft); setStep(0); } }] }}
+            quick={quick}
+            answer={answer}
+          />
         </aside>
+
+        <div className="flex min-h-0 flex-col">
+          <ol className="flex gap-1 overflow-x-auto border-b px-6 py-3">
+            {STEPS.map((s, i) => (
+              <li key={s} className="flex items-center">
+                <button type="button" onClick={() => setStep(i)} className={cn("flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm whitespace-nowrap", i === step ? "bg-primary/10 font-semibold text-primary" : "text-muted-foreground hover:bg-muted")}>
+                  <span className={cn("grid size-5 place-items-center rounded-full text-xs font-semibold", i < step ? "bg-good text-white" : i === step ? "bg-primary text-primary-foreground" : "bg-muted")}>{i < step ? <Check className="size-3" /> : i + 1}</span>
+                  {s}
+                </button>
+                {i < STEPS.length - 1 ? <span className="mx-1 h-px w-4 bg-border" /> : null}
+              </li>
+            ))}
+          </ol>
+          <div className="grid flex-1 content-start gap-5 overflow-y-auto p-6">
+            {aiKeys.size ? (
+              <p className="rounded-lg bg-primary/5 px-3 py-2 text-sm text-primary">
+                <span className="font-semibold">AI</span> etiketli alanları AI doldurdu. Kontrol et, gerekirse değiştir.
+              </p>
+            ) : null}
+            {step === 0 ? (
+              <>
+                <label className="grid gap-1.5"><FieldLabel ai={aiKeys.has("name")}>Kampanya adı</FieldLabel><input className={input("name")} value={f.name} onChange={(e) => set("name", e.target.value)} /></label>
+                <div className="grid gap-1.5">
+                  <FieldLabel ai={aiKeys.has("objective")}>Amaç</FieldLabel>
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    {["Satış", "Potansiyel müşteri", "Trafik", "Bilinirlik"].map((o) => (
+                      <button key={o} type="button" onClick={() => set("objective", o)} className={cn("rounded-xl border px-3 py-3 text-sm", f.objective === o ? "border-primary bg-primary/5 font-semibold text-primary" : "hover:bg-muted")}>
+                        {o}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <label className="grid gap-1.5">
+                  <FieldLabel ai={aiKeys.has("type")}>Kampanya türü</FieldLabel>
+                  <select className={input("type")} value={f.type} onChange={(e) => set("type", e.target.value)}>
+                    {TYPES[platform].map((t) => <option key={t}>{t}</option>)}
+                  </select>
+                </label>
+              </>
+            ) : null}
+            {step === 1 ? (
+              <>
+                <div className="grid gap-1.5">
+                  <FieldLabel ai={aiKeys.has("budget")}>Günlük bütçe</FieldLabel>
+                  <div className={cn("w-fit rounded-xl", aiKeys.has("budget") && "ring-2 ring-primary/30")}>
+                    <Stepper value={f.budget} onChange={(v) => set("budget", v)} />
+                  </div>
+                  <span className="text-sm text-muted-foreground">Aylık en fazla ~{money(f.budget * 30.4)}</span>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="grid gap-1.5"><FieldLabel ai={aiKeys.has("start")}>Başlangıç</FieldLabel><input type="date" className={input("start")} value={f.start} onChange={(e) => set("start", e.target.value)} /></label>
+                  <label className="grid gap-1.5"><FieldLabel ai={aiKeys.has("end")}>Bitiş</FieldLabel><input type="date" className={input("end")} value={f.end} onChange={(e) => set("end", e.target.value)} /></label>
+                </div>
+                <label className="grid gap-1.5">
+                  <FieldLabel ai={aiKeys.has("bid")}>Teklif stratejisi</FieldLabel>
+                  <select className={input("bid")} value={f.bid} onChange={(e) => set("bid", e.target.value)}>
+                    {BIDS[platform].map((t) => <option key={t}>{t}</option>)}
+                  </select>
+                </label>
+              </>
+            ) : null}
+            {step === 2 ? (
+              <>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="grid gap-1.5"><FieldLabel ai={aiKeys.has("location")}>Konum</FieldLabel><input className={input("location")} value={f.location} onChange={(e) => set("location", e.target.value)} /></label>
+                  <label className="grid gap-1.5"><FieldLabel ai={aiKeys.has("ages")}>Yaş</FieldLabel><input className={input("ages")} value={f.ages} onChange={(e) => set("ages", e.target.value)} /></label>
+                </div>
+                <label className="grid gap-1.5"><FieldLabel ai={aiKeys.has("audience")}>{platform === "google" ? "Anahtar kelimeler" : "Kitle"}</FieldLabel><input className={input("audience")} value={f.audience} onChange={(e) => set("audience", e.target.value)} /></label>
+                <label className="grid gap-1.5"><FieldLabel ai={aiKeys.has("exclude")}>{platform === "google" ? "Negatif anahtar kelimeler" : "Hariç tutulanlar"}</FieldLabel><input className={input("exclude")} value={f.exclude} onChange={(e) => set("exclude", e.target.value)} /></label>
+              </>
+            ) : null}
+            {step === 3 ? (
+              <>
+                <div className="grid gap-1.5">
+                  <span className="text-sm font-medium">Kreatifler</span>
+                  <div className="flex gap-2">
+                    {[30, 250, 160].map((h, i) => (
+                      <span key={h} className="relative aspect-[4/5] w-20 rounded-lg" style={{ background: `linear-gradient(135deg, oklch(0.8 0.09 ${h}), oklch(0.56 0.14 ${(h + 40) % 360}))` }}>
+                        <span className="absolute bottom-1 left-1 rounded bg-black/40 px-1 text-[9px] text-white">Stüdyo {i + 1}</span>
+                      </span>
+                    ))}
+                    <span className="grid aspect-[4/5] w-20 place-items-center rounded-lg border border-dashed text-xs text-muted-foreground">+ Ekle</span>
+                  </div>
+                </div>
+                <label className="grid gap-1.5"><FieldLabel ai={aiKeys.has("headline")}>Başlık</FieldLabel><input className={input("headline")} value={f.headline} onChange={(e) => set("headline", e.target.value)} placeholder="AI'dan isteyebilirsin" /></label>
+                <label className="grid gap-1.5"><FieldLabel ai={aiKeys.has("text")}>Metin</FieldLabel><textarea className={cn(input("text"), "h-auto py-2")} rows={3} value={f.text} onChange={(e) => set("text", e.target.value)} /></label>
+                <label className="grid gap-1.5"><FieldLabel ai={aiKeys.has("url")}>Hedef URL</FieldLabel><input className={input("url")} value={f.url} onChange={(e) => set("url", e.target.value)} /></label>
+              </>
+            ) : null}
+            {step === 4 ? (
+              <>
+                <dl className="grid gap-3 rounded-xl border p-4 text-sm sm:grid-cols-2">
+                  {(
+                    [
+                      ["Ad", f.name, 0],
+                      ["Tür / amaç", `${f.type} · ${f.objective}`, 0],
+                      ["Bütçe", `${money(f.budget)} / gün · ${f.start} – ${f.end}`, 1],
+                      ["Teklif", f.bid, 1],
+                      ["Hedefleme", `${f.location} · ${f.ages} · ${f.audience || "–"}`, 2],
+                      ["Hariç", f.exclude || "–", 2],
+                      ["Başlık", f.headline || "–", 3],
+                      ["URL", f.url, 3],
+                    ] as const
+                  ).map(([k, v, st]) => (
+                    <div key={k} className="flex items-start justify-between gap-2">
+                      <div>
+                        <dt className="text-xs text-muted-foreground">{k}</dt>
+                        <dd className="font-medium">{v}</dd>
+                      </div>
+                      <button type="button" onClick={() => setStep(st)} className="text-xs text-primary hover:underline">Düzenle</button>
+                    </div>
+                  ))}
+                </dl>
+                <ul className="grid gap-1.5">
+                  {checks.map((c) => (
+                    <li key={c.text} className="flex items-center gap-2 text-sm">
+                      {c.ok ? <Check className="size-4 text-good" aria-label="uygun" /> : <TriangleAlert className="size-4 text-bad" aria-label="eksik" />}
+                      <span className={c.ok ? "" : "font-medium text-bad"}>{c.text}</span>
+                    </li>
+                  ))}
+                </ul>
+                <label className="flex items-center gap-2 rounded-xl border p-3 text-sm">
+                  <input type="checkbox" checked={checked} onChange={(e) => setChecked(e.target.checked)} className="size-4 accent-[var(--primary)]" />
+                  Bütün adımları kontrol ettim. Kampanya duraklatılmış açılsın, yayına almayı ayrıca onaylayacağım.
+                </label>
+              </>
+            ) : null}
+          </div>
+        </div>
       </div>
     </Modal>
   );

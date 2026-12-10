@@ -7,7 +7,7 @@ const TitleContext = createContext<(title: string) => void>(() => {});
 
 const PAGES: Record<string, string> = {
   "/": "Özet",
-  "/projeler": "Projeler",
+  "/projeler": "Panolar",
   "/takvim": "Takvim",
   "/plan": "Plan",
   "/firmalar": "Firmalar",

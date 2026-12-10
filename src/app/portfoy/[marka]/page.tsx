@@ -13,6 +13,8 @@ import { KpiCard, Pill } from "@/components/portal/ui";
 import { withDesk } from "@/lib/gate";
 import { AdsCenterView, parseTab } from "@/components/admin/ads-center-view";
 import { AdsSection, SeoSection, SocialSection } from "@/components/admin/brand-sections";
+import { BrandBoard } from "@/components/board/brand-board";
+import { brandBoard } from "@/lib/portal/board";
 import { cn } from "@/lib/utils";
 import { adsKpis, BRANDS, brandBySlug, PLATFORM_LABEL, seoKpis, socialKpis } from "@/lib/portal/sample";
 
@@ -26,6 +28,7 @@ type Search = Promise<{ bolum?: string; platform?: string }>;
 
 const SECTIONS = [
   { key: "genel", label: "Genel" },
+  { key: "pano", label: "Pano" },
   { key: "seo", label: "SEO", module: "seo" },
   { key: "sosyal", label: "Sosyal medya", module: "social" },
   { key: "reklam", label: "Reklam yönetimi", module: "performance" },
@@ -57,7 +60,7 @@ async function BrandPage({ params, searchParams }: { params: Promise<{ marka: st
     <div className="grid gap-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <Link href="/portfoy" className="text-[11px] uppercase tracking-[0.16em] text-muted-foreground hover:underline">
+          <Link href="/portfoy" className="text-xs uppercase tracking-[0.16em] text-muted-foreground hover:underline">
             Portföy
           </Link>
           <h1 className="font-heading text-4xl tracking-tight">{brand.name}</h1>
@@ -91,6 +94,7 @@ async function BrandPage({ params, searchParams }: { params: Promise<{ marka: st
         })}
       </nav>
 
+      {bolum === "pano" ? <BrandBoard initial={brandBoard(brand)} mode="admin" brandName={brand.name} /> : null}
       {bolum === "seo" ? <SeoSection brand={brand} /> : null}
       {bolum === "sosyal" ? <SocialSection brand={brand} /> : null}
       {bolum === "reklam" ? (

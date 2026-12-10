@@ -18,10 +18,9 @@ export default function Page({ searchParams }: { searchParams: Search }) {
   return (
     <div className="grid max-w-6xl gap-6">
       <div>
-        <p className="text-[11px] tracking-[0.16em] text-muted-foreground uppercase">Yönetim</p>
         <h1 className="font-heading text-4xl tracking-tight">Değişiklik geçmişi</h1>
         <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-          Panelden reklam hesaplarına, sitelere ve sosyal hesaplara giden her değişiklik: kim, ne zaman, neyi neye çevirdi. Geri almak ters değişikliği onaya gönderir.
+          Kim, ne zaman, neyi değiştirdi. Geri almak ters değişikliği onaya gönderir.
         </p>
       </div>
       <Suspense fallback={<PageFallback title="Geçmiş" head={false} />}>

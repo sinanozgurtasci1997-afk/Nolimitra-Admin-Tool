@@ -18,7 +18,7 @@ export default async function BrandLayout({ children, params }: { children: Reac
   if (!brand) notFound();
   const base = `/portal/${brand.slug}`;
   const items = [
-    ...TILES.slice(0, 5).map((tile) => ({
+    ...TILES.slice(0, 6).map((tile) => ({
       href: `${base}/${tile.href}`,
       label: tile.label,
       locked: tile.module ? !brand.modules[tile.module] : false,

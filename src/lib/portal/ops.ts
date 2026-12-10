@@ -157,7 +157,7 @@ export const TEAM_ROLES: { name: string; title: string; role: string; brands: st
 
 // ---------------------------------------------------------------------------
 
-export type AlertRule = { key: string; label: string; detail: string; threshold?: string; channels: ("e-posta" | "slack" | "panel")[]; on: boolean };
+export type AlertRule = { key: string; label: string; detail: string; threshold?: string; channels: ("e-posta" | "slack" | "panel")[]; on: boolean; scope?: string[] };
 
 export function alertRules(): AlertRule[] {
   return [
@@ -170,14 +170,16 @@ export function alertRules(): AlertRule[] {
   ];
 }
 
-export type AlertEvent = { id: string; at: string; level: "bad" | "warn" | "info"; brand: string; title: string; detail: string; href: string; read: boolean };
+export type AlertEvent = { id: string; at: string; level: "bad" | "warn" | "info"; slug: string; brand: string; title: string; detail: string; href: string; read: boolean };
 
 export function alertFeed(): AlertEvent[] {
   return [
-    { id: "a1", at: "bugün 09:10", level: "bad", brand: "Örnek Moda", title: "Instagram bağlantısı koptu", detail: "Token süresi doldu; gönderiler planlanamıyor.", href: "/portfoy/ornek-moda", read: false },
-    { id: "a2", at: "bugün 08:00", level: "warn", brand: "Örnek Moda", title: "Marka bilinirliği · Reels: ROAS %38 düştü", detail: "3 günlük ROAS 0,8; kampanya şu an duraklatılmış.", href: "/reklam?marka=ornek-moda&platform=meta", read: false },
-    { id: "a3", at: "dün 18:30", level: "warn", brand: "Nolimitra", title: "2 onay 48 saati geçti", detail: "Meta başlık önerisi ve bir sosyal gönderi bekliyor.", href: "/onaylar", read: false },
-    { id: "a4", at: "dün 09:00", level: "info", brand: "Nolimitra", title: "WordPress bağlantısının süresi 5 gün içinde doluyor", detail: "Nolimitra Connector eklentisine geçince yenileme gerekmeyecek.", href: "/portfoy/nolimitra", read: true },
-    { id: "a5", at: "7 Ara", level: "info", brand: "Örnek Mobilya", title: "Bütçe tavanı yükseltildi", detail: "₺60.000 → ₺75.000 (Selin Karaca).", href: "/gecmis", read: true },
+    { id: "a1", at: "bugün 09:10", level: "bad", slug: "ornek-moda", brand: "Örnek Moda", title: "Instagram bağlantısı koptu", detail: "Token süresi doldu; gönderiler planlanamıyor.", href: "/portfoy/ornek-moda", read: false },
+    { id: "a2", at: "bugün 08:00", level: "warn", slug: "ornek-moda", brand: "Örnek Moda", title: "Marka bilinirliği · Reels: ROAS %38 düştü", detail: "3 günlük ROAS 0,8; kampanya şu an duraklatılmış.", href: "/reklam?marka=ornek-moda&platform=meta", read: false },
+    { id: "a3", at: "dün 18:30", level: "warn", slug: "nolimitra", brand: "Nolimitra", title: "2 onay 48 saati geçti", detail: "Meta başlık önerisi ve bir sosyal gönderi bekliyor.", href: "/onaylar", read: false },
+    { id: "a4", at: "dün 09:00", level: "info", slug: "nolimitra", brand: "Nolimitra", title: "WordPress bağlantısının süresi 5 gün içinde doluyor", detail: "Nolimitra Connector eklentisine geçince yenileme gerekmeyecek.", href: "/portfoy/nolimitra", read: true },
+    { id: "a6", at: "dün 07:00", level: "warn", slug: "ornek-mobilya", brand: "Örnek Mobilya", title: "Organik tıklama %12 düştü", detail: "Haftalık organik tıklama önceki 4 haftanın ortalamasının altında.", href: "/portfoy/ornek-mobilya?bolum=seo", read: false },
+    { id: "a7", at: "8 Ara", level: "info", slug: "ornek-kozmetik", brand: "Örnek Kozmetik", title: "Google Search Console erişimi 7 gün içinde bitiyor", detail: "Müşteriden yeniden yetki istenmeli.", href: "/portfoy/ornek-kozmetik", read: true },
+    { id: "a5", at: "7 Ara", level: "info", slug: "ornek-mobilya", brand: "Örnek Mobilya", title: "Bütçe tavanı yükseltildi", detail: "₺60.000 → ₺75.000 (Selin Karaca).", href: "/gecmis", read: true },
   ];
 }

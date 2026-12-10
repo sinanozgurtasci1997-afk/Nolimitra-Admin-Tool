@@ -31,7 +31,7 @@ const groups = [
     title: "Ajans",
     items: [
       { href: "/", label: "Özet", icon: LayoutDashboard },
-      { href: "/projeler", label: "Projeler", icon: KanbanSquare },
+      { href: "/projeler", label: "Panolar", icon: KanbanSquare },
       { href: "/takvim", label: "Takvim", icon: CalendarDays },
       { href: "/plan", label: "Plan", icon: ListChecks },
       { href: "/firmalar", label: "Firmalar", icon: Building2 },

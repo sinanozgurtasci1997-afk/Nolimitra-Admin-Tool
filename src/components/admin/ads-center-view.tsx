@@ -45,7 +45,7 @@ export function AdsCenterView({ brand, tab, hrefFor, proposal = null }: { brand:
             >
               <span className={cn("size-3 rounded-full", MARK[t])} aria-hidden="true" />
               {AD_PLATFORM_LABEL[t]}
-              {count ? <span className="rounded-full bg-primary/10 px-1.5 text-[11px] font-semibold text-primary">{count}</span> : null}
+              {count ? <span className="rounded-full bg-primary/10 px-1.5 text-xs font-semibold text-primary">{count}</span> : null}
             </Link>
           );
         })}

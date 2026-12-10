@@ -1,11 +1,11 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { connection } from "next/server";
-import { ArrowRight, Clock } from "lucide-react";
+import { ArrowRight, Clock, Image as Instagram, Megaphone, Search } from "lucide-react";
 import { Gate, PageFallback } from "@/components/bits";
 import { ApprovalQueue, type QueueItem } from "@/components/admin/approval-queue";
 import { RemindButton } from "@/components/admin/small-actions";
-import { Pill } from "@/components/portal/ui";
+import { BrandPicker } from "@/components/admin/brand-picker";
 import { withDesk } from "@/lib/gate";
 import { approvals, type ApprovalKind } from "@/lib/portal/ops";
 import { BRANDS, metaRows } from "@/lib/portal/sample";
@@ -22,6 +22,11 @@ const TABS: { key: "tumu" | ApprovalKind; label: string }[] = [
   { key: "sosyal", label: "Sosyal" },
 ];
 const KIND_LABEL: Record<ApprovalKind, string> = { seo: "SEO", sosyal: "Sosyal", reklam: "Reklam" };
+const KIND_STYLE: Record<ApprovalKind, { bar: string; soft: string; icon: typeof Megaphone }> = {
+  reklam: { bar: "bg-violet-500", soft: "bg-violet-500/10 text-violet-600", icon: Megaphone },
+  seo: { bar: "bg-emerald-500", soft: "bg-emerald-500/10 text-emerald-700", icon: Search },
+  sosyal: { bar: "bg-pink-500", soft: "bg-pink-500/10 text-pink-600", icon: Instagram },
+};
 
 type Search = Promise<{ tur?: string; marka?: string }>;
 
@@ -29,10 +34,9 @@ export default function Page({ searchParams }: { searchParams: Search }) {
   return (
     <div className="grid max-w-5xl gap-6">
       <div>
-        <p className="text-[11px] tracking-[0.16em] text-muted-foreground uppercase">Müşteri markaları</p>
         <h1 className="font-heading text-4xl tracking-tight">Onaylar</h1>
         <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-          Bütün markalarda onay bekleyen her şey tek kuyrukta: reklam önerileri ve SEO değişiklikleri uzman onayında, sosyal gönderiler müşteri onayında. 48 saati geçenler kırmızı.
+          Bütün markalarda onay bekleyen her şey tek kuyrukta.
         </p>
       </div>
       <Suspense fallback={<PageFallback title="Onaylar" head={false} />}>
@@ -89,48 +93,53 @@ async function Queue({ searchParams }: { searchParams: Search }) {
             const n = t.key === "tumu" ? all.length : all.filter((a) => a.kind === t.key).length;
             return (
               <Link key={t.key} href={q({ tur: t.key })} aria-current={tur === t.key ? "page" : undefined} className={cn("rounded-lg px-3 py-1.5 text-sm", tur === t.key ? "bg-primary/10 font-semibold text-primary" : "text-muted-foreground hover:bg-muted")}>
+                {t.key !== "tumu" ? <span className={cn("mr-1.5 inline-block size-2 rounded-full", KIND_STYLE[t.key].bar)} /> : null}
                 {t.label} <span className="tabular-nums opacity-70">{n}</span>
               </Link>
             );
           })}
         </nav>
-        <div className="flex flex-wrap gap-1.5">
-          <Link href={q({ marka: undefined })} className={cn("rounded-full border px-3 py-1 text-xs", !marka ? "border-foreground bg-foreground text-background" : "bg-card hover:bg-muted")}>
-            Bütün markalar
-          </Link>
-          {BRANDS.map((b) => (
-            <Link key={b.slug} href={q({ marka: b.slug })} className={cn("rounded-full border px-3 py-1 text-xs", marka === b.slug ? "border-foreground bg-foreground text-background" : "bg-card hover:bg-muted")}>
-              {b.name}
-            </Link>
-          ))}
-        </div>
+        <BrandPicker
+          brands={BRANDS.map((b) => ({ slug: b.slug, name: b.name, sub: b.company, badge: all.filter((x) => x.brand.slug === b.slug).length || undefined, href: q({ marka: b.slug }) }))}
+          current={marka ?? null}
+          all={{ label: "Bütün markalar", href: q({ marka: undefined }) }}
+        />
       </div>
 
       {tur === "seo" ? (
         <ApprovalQueue items={seoItems} />
       ) : (
         <ul className="grid gap-2.5">
-          {items.map((a) => (
-            <li key={a.id} className={cn("flex flex-wrap items-center gap-4 rounded-2xl border bg-card p-4", a.hours >= 48 && "border-bad/30")}>
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <Pill tone="info">{KIND_LABEL[a.kind]}</Pill>
-                  {a.platform && a.kind === "reklam" ? <Pill>{a.platform}</Pill> : null}
-                  <span className="text-xs font-medium">{a.brand.name}</span>
-                  <span className={cn("ml-1 inline-flex items-center gap-1 text-xs tabular-nums", a.hours >= 48 ? "font-semibold text-bad" : "text-muted-foreground")}>
-                    <Clock className="size-3" aria-hidden="true" /> {hours(a.hours)}
-                  </span>
+          {items.map((a) => {
+            const K = KIND_STYLE[a.kind];
+            const late = a.hours >= 48;
+            return (
+              <li key={a.id} className="relative flex flex-wrap items-center gap-4 overflow-hidden rounded-2xl border bg-card py-4 pr-4 pl-5 transition hover:shadow-sm">
+                <span className={cn("absolute inset-y-0 left-0 w-1.5", K.bar)} aria-hidden="true" />
+                <span className={cn("grid size-10 shrink-0 place-items-center rounded-xl", K.soft)}>
+                  <K.icon className="size-5" aria-hidden="true" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-semibold">{a.title}</p>
+                  <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
+                    <span className="font-medium text-foreground">{a.brand.name}</span>
+                    <span>·</span>
+                    <span>{a.kind === "reklam" && a.platform ? a.platform : KIND_LABEL[a.kind]}</span>
+                  </p>
                 </div>
-                <p className="mt-1 truncate text-sm font-semibold">{a.title}</p>
-                <p className="truncate text-xs text-muted-foreground">{a.detail}</p>
-              </div>
-              <span className="text-xs text-muted-foreground">{a.waitingOn === "müşteri" ? "Müşteri onayında" : "Uzman onayında"}</span>
-              {a.waitingOn === "müşteri" ? <RemindButton /> : null}
-              <Link href={a.href} className="inline-flex h-8 items-center gap-1 rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground hover:bg-primary/90">
-                {a.kind === "reklam" ? "İncele" : a.kind === "seo" ? "Karar ver" : "Aç"} <ArrowRight className="size-3.5" aria-hidden="true" />
-              </Link>
-            </li>
-          ))}
+                <span className={cn("inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium tabular-nums", late ? "bg-bad/10 text-bad" : "bg-muted text-muted-foreground")}>
+                  <Clock className="size-3.5" aria-hidden="true" /> {hours(a.hours)}
+                </span>
+                <span className={cn("rounded-full px-2.5 py-1 text-xs font-medium", a.waitingOn === "müşteri" ? "bg-warn/20 text-warn-ink" : "bg-primary/10 text-primary")}>
+                  {a.waitingOn === "müşteri" ? "Müşteride" : "Uzmanda"}
+                </span>
+                {a.waitingOn === "müşteri" ? <RemindButton /> : null}
+                <Link href={a.href} className="inline-flex h-9 items-center gap-1 rounded-xl bg-primary px-3.5 text-sm font-semibold text-primary-foreground hover:bg-primary/90">
+                  {a.kind === "reklam" ? "İncele" : a.kind === "seo" ? "Karar ver" : "Aç"} <ArrowRight className="size-4" aria-hidden="true" />
+                </Link>
+              </li>
+            );
+          })}
           {!items.length ? <li className="rounded-2xl border border-dashed bg-card p-8 text-center text-sm text-muted-foreground">Bu filtrede bekleyen onay yok.</li> : null}
         </ul>
       )}
