@@ -1,4 +1,5 @@
-import { CONNECTION, ConnectionPill } from "@/components/portal/connections";
+import { ConnectButton } from "@/components/portal/connect";
+import { ConnectionPill } from "@/components/portal/connections";
 import { PageHead, SampleNote } from "@/components/portal/ui";
 import { loadBrand, type BrandParams } from "@/lib/portal/route";
 
@@ -11,6 +12,8 @@ const HELP: Record<string, string> = {
   shopify: "Nolimitra uygulaması mağazanıza kurulu; ürün, içerik ve yönlendirme izinleri.",
   instagram: "Instagram profesyonel hesabınız Meta Business üzerinden bizimle paylaşıldı.",
   meta_ads: "Reklam hesabınızı Meta Business ayarlarından Nolimitra ile paylaştığınızda bağlanır.",
+  facebook: "Facebook sayfanız Meta Business üzerinden bizimle paylaşıldı; gönderi ve istatistikler için.",
+  google_ads: "Google Ads hesabınız Nolimitra yönetici (MCC) hesabına bağlanır; faturalandırma sizde kalır.",
   custom: "Değişiklikleri CSV ya da iş emri olarak yazılımcınıza iletiyoruz.",
 };
 
@@ -36,14 +39,7 @@ export default async function Connections({ params }: { params: BrandParams }) {
             <p className="text-sm leading-6 text-muted-foreground">{HELP[c.key]}</p>
             <div className="flex items-center justify-between gap-3 border-t pt-3">
               <span className="text-xs text-muted-foreground">{c.state === "off" ? "Henüz veri yok" : "Son eşitleme: bugün 03:00"}</span>
-              <button
-                type="button"
-                disabled
-                title="Bağlantılar Faz 2'de açılacak"
-                className="h-8 rounded-lg border px-3 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {CONNECTION[c.state].action}
-              </button>
+              <ConnectButton provider={c.key} label={c.label} initial={c.state} />
             </div>
           </li>
         ))}

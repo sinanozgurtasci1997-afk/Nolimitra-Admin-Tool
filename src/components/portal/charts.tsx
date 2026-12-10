@@ -173,7 +173,7 @@ export function Sparkline({ points, invert = false }: { points: DayPoint[]; inve
   };
   const d = points.map((p, i) => `${i ? "L" : "M"}${((i / (points.length - 1)) * W).toFixed(1)} ${y(p.value).toFixed(1)}`).join("");
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="h-8 w-[120px]" aria-hidden="true">
+    <svg viewBox={`0 0 ${W} ${H}`} className="h-8 w-full max-w-[120px]" preserveAspectRatio="none" aria-hidden="true">
       <path d={d} fill="none" className="stroke-primary" strokeWidth="1.5" />
     </svg>
   );

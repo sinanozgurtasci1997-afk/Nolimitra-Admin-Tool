@@ -16,6 +16,7 @@ const PAGES: Record<string, string> = {
   "/ekip": "Ekip",
   "/baglantilar": "Bağlantılar",
   "/portfoy": "Portföy",
+  "/reklam": "Reklam merkezi",
   "/onaylar": "Onaylar",
 };
 

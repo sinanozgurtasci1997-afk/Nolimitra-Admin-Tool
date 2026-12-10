@@ -5,9 +5,11 @@ import { connection } from "next/server";
 import { Eye } from "lucide-react";
 import { Gate, PageFallback } from "@/components/bits";
 import { ModuleSwitches } from "@/components/admin/module-switches";
+import { ConnectButton } from "@/components/portal/connect";
 import { ConnectionPill } from "@/components/portal/connections";
 import { KpiCard, Pill } from "@/components/portal/ui";
 import { withDesk } from "@/lib/gate";
+import { AdsCenterView, parseTab } from "@/components/admin/ads-center-view";
 import { AdsSection, SeoSection, SocialSection } from "@/components/admin/brand-sections";
 import { cn } from "@/lib/utils";
 import { adsKpis, BRANDS, brandBySlug, PLATFORM_LABEL, seoKpis, socialKpis } from "@/lib/portal/sample";
@@ -18,7 +20,7 @@ export function generateStaticParams() {
   return BRANDS.map((brand) => ({ marka: brand.slug }));
 }
 
-type Search = Promise<{ bolum?: string }>;
+type Search = Promise<{ bolum?: string; platform?: string }>;
 
 const SECTIONS = [
   { key: "genel", label: "Genel" },
@@ -38,7 +40,7 @@ export default function Page({ params, searchParams }: { params: Promise<{ marka
 async function BrandPage({ params, searchParams }: { params: Promise<{ marka: string }>; searchParams: Search }) {
   await connection();
   const { marka } = await params;
-  const { bolum = "genel" } = await searchParams;
+  const { bolum = "genel", platform } = await searchParams;
   const brand = brandBySlug(marka);
   if (!brand) notFound();
   const result = await withDesk(async () => true);
@@ -88,7 +90,13 @@ async function BrandPage({ params, searchParams }: { params: Promise<{ marka: st
 
       {bolum === "seo" ? <SeoSection brand={brand} /> : null}
       {bolum === "sosyal" ? <SocialSection brand={brand} /> : null}
-      {bolum === "reklam" ? <AdsSection brand={brand} /> : null}
+      {bolum === "reklam" ? (
+        brand.modules.performance ? (
+          <AdsCenterView brand={brand} tab={parseTab(platform)} hrefFor={(t) => `/portfoy/${brand.slug}?bolum=reklam&platform=${t}`} />
+        ) : (
+          <AdsSection brand={brand} />
+        )
+      ) : null}
       {bolum !== "genel" ? null : (
       <>
       <div className="grid gap-4 sm:grid-cols-3">
@@ -97,24 +105,11 @@ async function BrandPage({ params, searchParams }: { params: Promise<{ marka: st
         ))}
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-3">
+      <div className="grid gap-4 lg:grid-cols-[1fr_1.6fr]">
+        <div className="grid content-start gap-4">
         <section className="rounded-2xl border bg-card p-5">
           <h2 className="mb-4 text-sm font-semibold">Modüller</h2>
           <ModuleSwitches initial={brand.modules} />
-        </section>
-        <section className="rounded-2xl border bg-card p-5">
-          <h2 className="mb-4 text-sm font-semibold">Bağlantılar</h2>
-          <ul className="divide-y">
-            {brand.connections.map((c) => (
-              <li key={c.key} className="flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0">
-                <div>
-                  <p className="text-sm">{c.label}</p>
-                  <p className="text-xs text-muted-foreground">{c.detail}</p>
-                </div>
-                <ConnectionPill state={c.state} />
-              </li>
-            ))}
-          </ul>
         </section>
         <section className="rounded-2xl border bg-card p-5">
           <h2 className="mb-4 text-sm font-semibold">Portal kullanıcıları</h2>
@@ -130,6 +125,24 @@ async function BrandPage({ params, searchParams }: { params: Promise<{ marka: st
           <button type="button" disabled title="Davetler Faz 1'de, Google Workspace e-postasıyla" className="mt-4 h-9 rounded-lg border px-3 text-sm disabled:opacity-60">
             Kullanıcı davet et
           </button>
+        </section>
+        </div>
+        <section className="rounded-2xl border bg-card p-5">
+          <div className="mb-4 flex items-baseline justify-between gap-2"><h2 className="text-sm font-semibold">Bağlantılar</h2><span className="text-xs text-muted-foreground">Müşteri de kendi panelinden bağlayabilir</span></div>
+          <ul className="divide-y">
+            {brand.connections.map((c) => (
+              <li key={c.key} className="flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0">
+                <div>
+                  <p className="text-sm">{c.label}</p>
+                  <p className="text-xs text-muted-foreground">{c.detail}</p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <ConnectionPill state={c.state} />
+                  <ConnectButton provider={c.key} label={c.label} initial={c.state} admin />
+                </div>
+              </li>
+            ))}
+          </ul>
         </section>
       </div>
       <p className="text-xs text-muted-foreground">Örnek ekran · Kimlik bilgileri, temsilciler ve sosyal hesaplar mevcut Firmalar kaydına bağlanacak.</p>
