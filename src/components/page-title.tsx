@@ -7,7 +7,7 @@ const TitleContext = createContext<(title: string) => void>(() => {});
 
 const PAGES: Record<string, string> = {
   "/": "Özet",
-  "/projeler": "Projeler",
+  "/projeler": "Panolar",
   "/takvim": "Takvim",
   "/plan": "Plan",
   "/firmalar": "Firmalar",
@@ -15,6 +15,12 @@ const PAGES: Record<string, string> = {
   "/aylik": "Aylık defter",
   "/ekip": "Ekip",
   "/baglantilar": "Bağlantılar",
+  "/portfoy": "Portföy",
+  "/reklam": "Reklam merkezi",
+  "/onaylar": "Onay kuyruğu",
+  "/gecmis": "Değişiklik geçmişi",
+  "/uyarilar": "Uyarılar",
+  "/yetkiler": "Roller ve yetkiler",
 };
 
 export function TitleProvider({ children }: { children: ReactNode }) {
